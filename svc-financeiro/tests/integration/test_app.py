@@ -23,3 +23,8 @@ class AppIntegrationTests(unittest.TestCase):
         paths = {route.path for route in app.routes}
         self.assertIn("/v1/lex/financeiro", paths)
         self.assertIn("/v1/lex/financeiro/dashboard", paths)
+        self.assertIn("/k1/lex/financeiro", paths)
+        self.assertIn("/k1/lex/financeiro/dashboard", paths)
+        self.assertIn("/k1/lex/financeiro/get", paths)
+        self.assertIn("/k1/lex/financeiro/update", paths)
+        self.assertIn("/k1/lex/financeiro/delete", paths)

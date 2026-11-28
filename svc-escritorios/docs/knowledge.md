@@ -35,3 +35,10 @@ Os contratos usam camelCase onde já definido pelos schemas. Os caminhos e méto
 Configure `KEALEX_DATABASE_URL` ou `KEALEX_DB_HOST`, `KEALEX_DB_NAME`, `KEALEX_DB_USER`, `KEALEX_DB_PASSWORD` e, opcionalmente, `KEALEX_DB_PORT`. Configure também `KEALEX_SECRET_KEY` ou `KEALEX_JWT_SECRET`.
 
 Use Python 3.11, conforme o Dockerfile. Instale `requirements.txt` e rode `python -m unittest discover -s tests -v`. Para build, use `docker build -t svc-escritorios:teste .` dentro desta pasta.
+
+
+## Isolamento na associacao por codigo
+A busca do escritorio ativo por codigo em `associar-codigo` deve filtrar simultaneamente pelo codigo e pelo `tenant_id` verificado no JWT. A contagem de advogados para quota tambem filtra pelo tenant. `get_escritorio` para advogado exige tenant tanto na validacao de membership quanto na consulta final. A regressao `tests/unit/test_office_authorization.py` verifica rejeicao de codigo de outro tenant e escopo tenant nas consultas.
+
+## Visibilidade de escritorios
+Listagem e consulta negam clientes e papeis desconhecidos. Somente `admin`, `escritorio`, `advogado` e `juridico` podem consultar, sempre dentro do tenant do token; contas de escritorio e advogados continuam limitados ao escritorio vinculado conforme os handlers existentes. Acesso de clientes permanece negado ate aprovacao da associacao login-cliente e da politica de portal.

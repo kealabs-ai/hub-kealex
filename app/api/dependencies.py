@@ -9,3 +9,10 @@ def _require_admin(payload=Depends(verify_token)):
 
 
 __all__ = ["_require_admin"]
+
+
+def _deny_unlinked_client(payload=Depends(verify_token)):
+    """Keep legal-resource access closed until client identity linking is approved."""
+    if payload.get("role") == "cliente":
+        raise HTTPException(403, "Client access is unavailable")
+    return payload

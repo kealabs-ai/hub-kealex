@@ -15,14 +15,14 @@ headers = {
 }
 
 def test_create_processo():
-    """Testa criação de processo com fases padrão"""
+    """Testa criaÃ§Ã£o de processo com fases padrÃ£o"""
     print("\n=== Teste 1: Criar Processo ===")
     payload = {
         "numero": "0001234-56.2024.8.26.0100",
-        "titulo": "Ação Civil - Teste",
+        "titulo": "AÃ§Ã£o Civil - Teste",
         "descricao": "Processo de teste para validar fases",
         "clienteId": "cliente-uuid-aqui",
-        "vara": "1ª Vara Cível",
+        "vara": "1Âª Vara CÃ­vel",
         "tribunal": "TJSP"
     }
     
@@ -34,16 +34,15 @@ def test_create_processo():
     
     print(f"Status: {response.status_code}")
     data = response.json()
-    print(json.dumps(data, indent=2, ensure_ascii=False))
     
     if response.status_code == 201:
-        print("✅ Processo criado com sucesso!")
-        print(f"   - ID: {data['id']}")
+        print("âœ… Processo criado com sucesso!")
+        print("   - Process created")
         print(f"   - Fases criadas: {len(data.get('fases', []))}")
         print(f"   - Fase atual: {data.get('faseAtual', 0)}")
         return data['id']
     else:
-        print("❌ Erro ao criar processo")
+        print("âŒ Erro ao criar processo")
         return None
 
 def test_list_processos():
@@ -58,20 +57,20 @@ def test_list_processos():
     data = response.json()
     
     if response.status_code == 200:
-        print(f"✅ {len(data)} processo(s) encontrado(s)")
+        print(f"âœ… {len(data)} processo(s) encontrado(s)")
         for p in data[:1]:  # Mostrar apenas o primeiro
             print(f"\n   Processo: {p['numero']}")
             print(f"   Fases: {len(p.get('fases', []))}")
             for i, fase in enumerate(p.get('fases', [])):
                 print(f"     {i+1}. {fase['label']} - Status: {fase['status']}")
     else:
-        print("❌ Erro ao listar processos")
+        print("âŒ Erro ao listar processos")
     
     return data[0]['id'] if data else None
 
 def test_avancar_fase(processo_id):
-    """Testa avanço de fase"""
-    print(f"\n=== Teste 3: Avançar Fase ===")
+    """Testa avanÃ§o de fase"""
+    print(f"\n=== Teste 3: AvanÃ§ar Fase ===")
     print(f"Processo ID: {processo_id}")
     
     payload = {
@@ -89,18 +88,17 @@ def test_avancar_fase(processo_id):
     data = response.json()
     
     if response.status_code == 200:
-        print("✅ Fase avançada com sucesso!")
+        print("âœ… Fase avanÃ§ada com sucesso!")
         print(f"   - Fase atual: {data.get('faseAtual', 0)}")
         print(f"   - Fases:")
         for i, fase in enumerate(data.get('fases', [])):
-            status_icon = "✓" if fase['status'] == 'concluida' else "●" if fase['status'] == 'ativa' else "○"
+            status_icon = "âœ“" if fase['status'] == 'concluida' else "â—" if fase['status'] == 'ativa' else "â—‹"
             print(f"     {status_icon} {fase['label']} - {fase['status']}")
     else:
-        print("❌ Erro ao avançar fase")
-        print(json.dumps(data, indent=2, ensure_ascii=False))
+        print("âŒ Erro ao avanÃ§ar fase")
 
 def test_get_processo(processo_id):
-    """Testa obtenção de processo específico"""
+    """Testa obtenÃ§Ã£o de processo especÃ­fico"""
     print(f"\n=== Teste 4: Obter Processo ===")
     
     payload = {"id": processo_id}
@@ -115,13 +113,13 @@ def test_get_processo(processo_id):
     data = response.json()
     
     if response.status_code == 200:
-        print("✅ Processo obtido com sucesso!")
-        print(f"   - Número: {data['numero']}")
-        print(f"   - Título: {data['titulo']}")
+        print("âœ… Processo obtido com sucesso!")
+        print(f"   - NÃºmero: {data['numero']}")
+        print(f"   - TÃ­tulo: {data['titulo']}")
         print(f"   - Fase atual: {data.get('faseAtual', 0)}")
         print(f"   - Total de fases: {len(data.get('fases', []))}")
     else:
-        print("❌ Erro ao obter processo")
+        print("âŒ Erro ao obter processo")
 
 def main():
     print("=" * 60)
@@ -135,18 +133,18 @@ def main():
         # Teste 2: Listar processos
         test_list_processos()
         
-        # Teste 3: Obter processo específico
+        # Teste 3: Obter processo especÃ­fico
         test_get_processo(processo_id)
         
-        # Teste 4: Avançar fase
+        # Teste 4: AvanÃ§ar fase
         test_avancar_fase(processo_id)
         
-        # Teste 5: Avançar novamente
-        print(f"\n=== Teste 5: Avançar Fase Novamente ===")
+        # Teste 5: AvanÃ§ar novamente
+        print(f"\n=== Teste 5: AvanÃ§ar Fase Novamente ===")
         test_avancar_fase(processo_id)
     
     print("\n" + "=" * 60)
-    print("TESTES CONCLUÍDOS")
+    print("TESTES CONCLUÃDOS")
     print("=" * 60)
 
 if __name__ == "__main__":

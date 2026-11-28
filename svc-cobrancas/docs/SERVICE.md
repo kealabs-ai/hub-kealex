@@ -60,3 +60,15 @@ O Dockerfile usa Python 3.11 e instala as dependências de `requirements.txt`.
 docker build -t svc-cobrancas .
 docker run --rm -p 8000:8000 --env-file .env svc-cobrancas
 ```
+
+## Charge creation authorization
+
+Creating a charge requires a staff role (admin, escritorio, advogado, or juridico). The process and client must exist in the tenant claimed by the signed token, and the client must be the process primary client. Lawyer tokens are additionally restricted to processes and clients owned by that lawyer. API request/response fields and route aliases are unchanged.
+
+## Legal charge payer endpoint
+
+`POST /v1/lex/cobrancas/pagador` (plus `/k1` and short aliases) resolves the payer for a legal charge without mutating tenant subscription billing data. The charge is tenant-scoped and must remain open. The endpoint searches Asaas before creating the payer. Gateway ownership varies by deployment profile and remains unverified.
+
+
+## Autorizacao das operacoes
+Todas as operacoes de cobrancas e pagador, consulta de timeline e iniciacao de pagamento exigem papel interno (`admin`, `escritorio`, `advogado` ou `juridico`) alem do JWT/entitlement. O papel `cliente` permanece negado ate haver vinculo verificado entre login e cadastro de cliente e politica de portal aprovada. O webhook e excecao porque usa o token Asaas dedicado.

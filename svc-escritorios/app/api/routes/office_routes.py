@@ -13,8 +13,17 @@ from app.infrastructure.database.models.office_model import Escritorio
 from app.infrastructure.database.session import get_db
 router = APIRouter()
 
+OFFICE_READER_ROLES = {"admin", "escritorio", "advogado", "juridico"}
+
+
+def require_office_reader(payload=Depends(verify_token)):
+    """Deny client and unknown roles until office visibility policy is approved."""
+    if payload.get("role") not in OFFICE_READER_ROLES:
+        raise HTTPException(403, "Acesso negado")
+    return payload
+
 @router.get("/v1/lex/escritorios")
-def list_escritorios(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def list_escritorios(payload=Depends(require_office_reader), db: Session = Depends(get_db)):
     tenant_id = payload.get("tenant_id")
     query = db.query(Escritorio).filter_by(tenant_id=tenant_id)
     if payload.get("role") == "escritorio":
@@ -28,7 +37,7 @@ def list_escritorios(db: Session = Depends(get_db), payload=Depends(verify_token
     return result
 
 @router.post("/v1/lex/escritorios/get")
-def get_escritorio(body: EscritorioGetIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def get_escritorio(body: EscritorioGetIn, payload=Depends(require_office_reader), db: Session = Depends(get_db)):
     tenant_id = payload.get("tenant_id")
     role = payload.get("role")
     if role == "advogado":
@@ -38,7 +47,7 @@ def get_escritorio(body: EscritorioGetIn, db: Session = Depends(get_db), payload
         ).mappings().first()
         if not membership or membership["escritorio_id"] != body.id:
             raise HTTPException(404, "Escritorio associado nao encontrado")
-        query = db.query(Escritorio).filter_by(id=body.id)
+        query = db.query(Escritorio).filter_by(id=body.id, tenant_id=tenant_id)
     else:
         query = db.query(Escritorio).filter_by(id=body.id, tenant_id=tenant_id)
         if role == "escritorio":
@@ -95,7 +104,7 @@ def create_escritorio(body: EscritorioIn, db: Session = Depends(get_db), payload
         if not tenant or tenant["plano"] != "trial":
             raise HTTPException(403, "A criação de escritório pelo titular está disponível durante o trial")
         expires_at = tenant["trial_expires_at"]
-        if expires_at and expires_at < datetime.utcnow():
+        if expires_at is None or expires_at < datetime.utcnow():
             raise HTTPException(403, "Trial expirado. Assine um plano para criar o escritório")
         if db.query(Escritorio).filter_by(tenant_id=tenant_id).first():
             raise HTTPException(403, "Este tenant já possui um escritório cadastrado")
@@ -204,10 +213,10 @@ def associar_por_codigo(body: AssociarCodigoIn, db: Session = Depends(get_db), p
     escritorio_atual = user["escritorio_id"]
     if escritorio_atual is not None and str(escritorio_atual).strip():
         raise HTTPException(409, "Você já está associado a um escritório. Solicite a alteração ao administrador.")
-    office = db.execute(text("SELECT id, tenant_id, nome, limite_advogados FROM escritorios WHERE codigo = :codigo AND ativo = 1 FOR UPDATE"), {"codigo": codigo}).mappings().first()
+    office = db.execute(text("SELECT id, tenant_id, nome, limite_advogados FROM escritorios WHERE codigo = :codigo AND tenant_id = :tid AND ativo = 1 FOR UPDATE"), {"codigo": codigo, "tid": tenant_id}).mappings().first()
     if not office:
         raise HTTPException(404, "Código não encontrado ou escritório inativo. Confira o código com o escritório.")
-    count = db.execute(text("SELECT COUNT(*) FROM usuarios WHERE escritorio_id = :eid AND ativo = 1 AND role = 'advogado'"), {"eid": office["id"]}).scalar_one()
+    count = db.execute(text("SELECT COUNT(*) FROM usuarios WHERE escritorio_id = :eid AND tenant_id = :tid AND ativo = 1 AND role = 'advogado'"), {"eid": office["id"], "tid": tenant_id}).scalar_one()
     limit = int(office["limite_advogados"])
     if user["ativo"] and count >= limit:
         raise HTTPException(409, f"Este escritório atingiu o limite de {limit} advogados. Entre em contato com o escritório para concluir a associação manualmente ou resolver a pendência de vagas.")

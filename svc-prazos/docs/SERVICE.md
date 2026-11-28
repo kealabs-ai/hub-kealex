@@ -30,8 +30,8 @@ Gerenciar prazos jurídicos vinculados a processos, advogados, escritórios e te
 
 ## Regras
 
-- Todas as consultas e alterações são limitadas ao tenant do token.
-- Um prazo deve apontar para processo existente no mesmo tenant; advogado e escritório são obtidos do processo.
+- Todas as consultas e alterações são limitadas ao tenant do token e aos perfis internos `admin`, `escritorio`, `advogado` e `juridico`; o perfil `cliente` recebe 403 até existir vínculo login-cliente aprovado.
+- Advogados consultam e alteram apenas prazos associados ao próprio `advogado_id`. Na criação, o processo deve pertencer ao tenant e, para advogado, ao usuário autenticado; advogado e escritório são obtidos do processo.
 - Os estados persistidos são `pendente`, `concluido` e `vencido` no enum `status_prazo_enum`.
 - Datas de vencimento são armazenadas como strings ISO `YYYY-MM-DD`.
 - Preserve tabela, enum, métodos, caminhos `/v1/lex/prazos` e formatos camelCase. Alterações de schema exigem migração versionada.
@@ -53,3 +53,5 @@ Use Python 3.12, conforme o Dockerfile. Após instalar `requirements.txt`, rode 
 python -m unittest discover -s tests -v
 docker build -t svc-prazos:teste .
 ```
+
+- All deadline handlers also expose `/k1/lex/prazos` compatibility routes; both prefixes share the same authorization, validation and persistence functions.

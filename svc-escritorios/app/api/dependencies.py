@@ -10,6 +10,8 @@ bearer = HTTPBearer()
 def verify_token(creds: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(get_db)):
     try:
         payload = jwt.decode(creds.credentials, KEALEX_SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("pre") is True:
+            raise HTTPException(403, "Token temporario restrito ao faturamento")
         if not payload.get("tenant_id") or not payload.get("sub"):
             raise HTTPException(401, "Token missing tenant/user")
         return enforce_active_tenant(payload, db)

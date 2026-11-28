@@ -37,3 +37,5 @@ CORS_ALLOWED_ORIGINS = [
     for origin in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+if "*" in CORS_ALLOWED_ORIGINS:
+    raise RuntimeError("KEALEX_CORS_ALLOWED_ORIGINS must list explicit origins; wildcard is forbidden")

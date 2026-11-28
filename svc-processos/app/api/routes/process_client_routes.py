@@ -47,6 +47,7 @@ def _link_dict(link: ProcessClient, client: Cliente):
     }
 
 
+@router.get("/v1/lex/processos/{process_id}/clients")
 @router.get("/k1/lex/processos/{process_id}/clients")
 def list_process_clients(process_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     process = _scoped_process(db, process_id, payload)
@@ -104,6 +105,7 @@ def _save_links(process_id: str, body: ProcessoClientesReplaceIn, db: Session, p
     return [_link_dict(link, clients[link.cliente_id]) for link in db.query(ProcessClient).filter_by(processo_id=process.id, tenant_id=process.tenant_id, ativo=1).all()]
 
 
+@router.post("/v1/lex/processos/{process_id}/clients")
 @router.post("/k1/lex/processos/{process_id}/clients")
 def save_process_clients(process_id: str, body: Union[ProcessoClientesReplaceIn, ProcessoClienteIn], db: Session = Depends(get_db), payload=Depends(auth_guard)):
     if isinstance(body, ProcessoClientesReplaceIn):
@@ -119,6 +121,7 @@ def save_process_clients(process_id: str, body: Union[ProcessoClientesReplaceIn,
     return _save_links(process_id, ProcessoClientesReplaceIn(clientes=items), db, payload)
 
 
+@router.patch("/v1/lex/processos/{process_id}/clients/{client_id}")
 @router.patch("/k1/lex/processos/{process_id}/clients/{client_id}")
 def update_process_client(process_id: str, client_id: str, body: ProcessoClienteUpdate, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     links = list_process_clients(process_id, db, payload)
@@ -137,6 +140,7 @@ def update_process_client(process_id: str, client_id: str, body: ProcessoCliente
     return _save_links(process_id, ProcessoClientesReplaceIn(clientes=updated), db, payload)
 
 
+@router.delete("/v1/lex/processos/{process_id}/clients/{client_id}")
 @router.delete("/k1/lex/processos/{process_id}/clients/{client_id}")
 def unlink_process_client(process_id: str, client_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     links = list_process_clients(process_id, db, payload)
@@ -149,6 +153,7 @@ def unlink_process_client(process_id: str, client_id: str, db: Session = Depends
     return _save_links(process_id, ProcessoClientesReplaceIn(clientes=kept), db, payload)
 
 
+@router.get("/v1/lex/processos/{process_id}/parties")
 @router.get("/k1/lex/processos/{process_id}/parties")
 def list_process_parties(process_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     process = _scoped_process(db, process_id, payload)
@@ -160,6 +165,7 @@ def list_process_parties(process_id: str, db: Session = Depends(get_db), payload
              "proceduralRole": p.posicao_processual, "isUnknown": bool(p.dados_desconhecidos)} for p in parties]
 
 
+@router.post("/v1/lex/processos/{process_id}/parties", status_code=201)
 @router.post("/k1/lex/processos/{process_id}/parties", status_code=201)
 def add_process_party(process_id: str, body: ProcessoParteIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     process = _scoped_process(db, process_id, payload)
@@ -177,6 +183,7 @@ def add_process_party(process_id: str, body: ProcessoParteIn, db: Session = Depe
             "address": party.endereco, "proceduralRole": party.posicao_processual, "isUnknown": bool(party.dados_desconhecidos)}
 
 
+@router.put("/v1/lex/processos/{process_id}/parties")
 @router.put("/k1/lex/processos/{process_id}/parties")
 def replace_process_parties(process_id: str, body: ProcessoPartesReplaceIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     process = _scoped_process(db, process_id, payload)

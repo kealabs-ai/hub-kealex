@@ -24,6 +24,12 @@ from app.api.schemas.agent_schema import AgenteIACreate, AgenteIAUpdate, Persona
 
 router = APIRouter()
 
+def _agent_response(agent: AgenteIA) -> dict:
+    result = _row(agent)
+    result.pop("api_key", None)
+    result["configured"] = bool(agent.api_key)
+    return result
+
 
 
 @router.get("/k1/lex/agentes")
@@ -31,7 +37,7 @@ def listar_agentes(db: Session = Depends(get_db), payload=Depends(require_admin)
     """Lista todos os agentes do tenant (apenas admin)"""
     tenant_id = payload.get("tenant_id")
     agentes = db.query(AgenteIA).filter(AgenteIA.tenant_id == tenant_id).order_by(AgenteIA.created_at.desc()).all()
-    return [{**_row(a)} for a in agentes]
+    return [_agent_response(agent) for agent in agentes]
 
 @router.get("/k1/lex/agentes/publicos")
 def listar_agentes_publicos(db: Session = Depends(get_db), payload=Depends(verify_token)):
@@ -194,7 +200,7 @@ def buscar_agente(agente_id: str, db: Session = Depends(get_db), payload=Depends
     if payload.get("role") != "admin" and not agente.publico:
         raise HTTPException(403, "Acesso negado a este agente")
     
-    return _row(agente)
+    return _agent_response(agente)
 
 @router.post("/k1/lex/agentes", status_code=201)
 def criar_agente(body: AgenteIACreate, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -221,7 +227,7 @@ def criar_agente(body: AgenteIACreate, db: Session = Depends(get_db), payload=De
     db.commit()
     db.refresh(novo_agente)
     
-    return _row(novo_agente)
+    return _agent_response(novo_agente)
 
 @router.put("/k1/lex/agentes/{agente_id}")
 def atualizar_agente(agente_id: str, body: AgenteIAUpdate, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -255,7 +261,7 @@ def atualizar_agente(agente_id: str, body: AgenteIAUpdate, db: Session = Depends
     db.commit()
     db.refresh(agente)
     
-    return _row(agente)
+    return _agent_response(agente)
 
 @router.delete("/k1/lex/agentes/{agente_id}", status_code=204)
 def deletar_agente(agente_id: str, db: Session = Depends(get_db), payload=Depends(require_admin)):

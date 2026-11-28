@@ -1,4 +1,6 @@
-﻿from fastapi import FastAPI
+import os
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.infrastructure.database.session import _init_db
 from app.api.routes.auth_routes import router as auth_router
@@ -9,7 +11,10 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from fastapi.responses import Response
 
 app = FastAPI(title="svc-auth")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+cors_allowed_origins = [origin.strip() for origin in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+if "*" in cors_allowed_origins:
+    raise RuntimeError("KEALEX_CORS_ALLOWED_ORIGINS must list explicit origins; wildcard is forbidden")
+app.add_middleware(CORSMiddleware, allow_origins=cors_allowed_origins, allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(billing_router)

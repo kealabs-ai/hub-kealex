@@ -16,10 +16,10 @@ Os nomes de tabelas, colunas, enums e relacionamento devem permanecer compatíve
 
 ## Contratos existentes
 
-- CRUD e listagem: `/k1/lex/processos`, `/get`, `/update` e `/delete`.
+- CRUD e listagem: `/k1/lex/processos` e aliases de compatibilidade `/v1/lex/processos`, incluindo `/get`, `/update` e `/delete`.
 - Avanço de fase: `POST /k1/lex/processos/avancar-fase`.
-- Clientes vinculados: `GET/POST/PUT /k1/lex/processos/{id}/clients`, `PATCH/DELETE /k1/lex/processos/{id}/clients/{clientId}`.
-- Demais partes: `GET/POST/PUT /k1/lex/processos/{id}/parties`.
+- Clientes vinculados: `GET/POST/PUT /k1/lex/processos/{id}/clients` e aliases V1; `PATCH/DELETE /k1/lex/processos/{id}/clients/{clientId}` tambem preserva V1.
+- Demais partes: `GET/POST/PUT /k1/lex/processos/{id}/parties` e aliases V1.
 - Próximas fases: `POST /k1/lex/processos/{processo_id}/proximas-fases`.
 - Diagnóstico autenticado: `/k1/lex/processos/{processo_id}/debug-fases`, `/k1/lex/debug/todas-fases`, `/k1/lex/debug/todos-processos` e `/k1/lex/debug/status-completo`.
 - Health check: `GET /health`, resposta `{"status":"healthy","service":"svc-processos"}`.
@@ -42,4 +42,15 @@ Use Python 3.12 conforme o Dockerfile. Instale `requirements.txt`, rode `python 
 
 A tabela processos_acompanhados guarda um snapshot Escavador por tenant e escopo (advogado ou organiza??o), com unicidade por n?mero CNJ normalizado. historico_consultas_processuais registra sucesso e falha sem armazenar credenciais. A integra??o ? chamada pelo servi?o svc-integracoes com o JWT do usu?rio; a fase s? ? exibida quando a fonte a informa.
 
-Endpoints protegidos: GET /k1/lex/processos-acompanhados, POST /consultar, GET /{id}, POST /{id}/atualizar e GET /{id}/historico. Aplicar migrations/20261123_processos_acompanhados.sql em bancos existentes antes da publica??o.
+Endpoints protegidos: GET /k1/lex/processos-acompanhados, POST /consultar, GET /{id}, POST /{id}/atualizar e GET /{id}/historico; os mesmos handlers tambem estao disponiveis em `/v1/lex/processos-acompanhados`. Aplicar migrations/20261123_processos_acompanhados.sql em bancos existentes antes da publica??o.
+
+## Diagnostic routes security
+
+`/k1/lex/debug/todas-fases`, `/todos-processos` and `/status-completo` are admin-only and tenant-scoped. The all-phases query joins `fases` to `processos` to enforce tenant ownership. `/k1/lex/processos/{id}/debug-fases` remains restricted through the per-process authorization helper. Never log diagnostic row payloads or process IDs.
+
+## Escopo dos dados de cliente nas respostas de processo
+
+O enriquecimento de lista/detalhe do processo busca o cliente com `tenant_id` do token/processo e, para advogado, tambem com o `advogado_id` do solicitante. Vinculos legados inconsistentes retornam o processo sem nome/e-mail do cliente ate correcao do dado; nao remova esses filtros.
+
+A criacao do processo, vinculo de cliente principal/partes e sete fases padrao ocorre em uma unica transacao. Em falha, o handler faz rollback do conjunto; nao separar os commits dessas etapas.
+Erros HTTP recebidos do `svc-integracoes` em consultas Escavador preservam somente os status previstos pelo contrato, convertendo o corpo em mensagens Kealex por status; status inesperados viram 502 e texto arbitrário nunca é repassado. A regressão `tests/unit/test_tracked_process_routes.py` simula corpo com CPF e detalhe interno.

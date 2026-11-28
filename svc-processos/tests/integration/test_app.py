@@ -21,7 +21,33 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "healthy", "service": "svc-processos"})
 
         paths = {route.path for route in app.routes}
-        self.assertIn("/k1/lex/processos", paths)
-        self.assertIn("/k1/lex/processos/avancar-fase", paths)
-        self.assertIn("/k1/lex/processos-acompanhados", paths)
-        self.assertIn("/k1/lex/processos-acompanhados/consultar", paths)
+        route_keys = {
+            (route.path, method)
+            for route in app.routes
+            for method in getattr(route, "methods", set())
+        }
+        for prefix in ("/k1/lex", "/v1/lex"):
+            for suffix in (
+                "/processos", "/processos/get", "/processos/update", "/processos/delete",
+                "/processos/avancar-fase", "/processos/{process_id}/clients",
+                "/processos/{process_id}/parties", "/processos-acompanhados",
+                "/processos-acompanhados/consultar",
+                "/processos-acompanhados/{processo_id}/atualizar",
+                "/processos-acompanhados/{processo_id}/historico",
+            ):
+                self.assertIn(prefix + suffix, paths)
+
+        for path, method in route_keys:
+            if path.startswith("/k1/lex/processos"):
+                v1_path = path.replace("/k1/lex/", "/v1/lex/", 1)
+                self.assertIn((v1_path, method), route_keys)
+
+        routes_by_key = {
+            (route.path, method): route
+            for route in app.routes
+            for method in getattr(route, "methods", set())
+        }
+        self.assertEqual(routes_by_key[("/v1/lex/processos", "POST")].status_code, 201)
+        self.assertEqual(routes_by_key[("/k1/lex/processos", "POST")].status_code, 201)
+        self.assertEqual(routes_by_key[("/v1/lex/processos/{process_id}/parties", "POST")].status_code, 201)
+        self.assertEqual(routes_by_key[("/k1/lex/processos/{process_id}/parties", "POST")].status_code, 201)

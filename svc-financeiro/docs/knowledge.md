@@ -24,6 +24,10 @@ Os contratos usam nomes camelCase; valores monetários são centavos inteiros. P
 
 As rotas protegidas exigem `tenant_id` e `sub` no JWT assinado e consultam o estado atual do tenant no MySQL. O tenant nunca é inferido de `sub`; falhas de consulta não liberam acesso.
 
+O acesso financeiro é restrito a perfis internos (`admin`, `escritorio`, `advogado`, `juridico`). Clientes recebem 403 até existir associação login-cliente validada. Advogados têm escopo por `advogado_id`; criação valida processo e cliente principal dentro do tenant e, para advogado, no escopo do usuário. `escritorio_id` e `advogado_id` são derivados do processo autorizado.
+
 Configure banco por `KEALEX_DATABASE_URL` ou `KEALEX_DB_HOST`, `KEALEX_DB_NAME`, `KEALEX_DB_USER`, `KEALEX_DB_PASSWORD` e `KEALEX_DB_PORT` opcional. O segredo JWT obrigatório é `KEALEX_SECRET_KEY` ou `KEALEX_JWT_SECRET`.
 
 Use Python 3.12 conforme o Dockerfile. Instale `requirements.txt`, rode `python -m unittest discover -s tests -v` e faça build com `docker build -t svc-financeiro:teste .` na pasta do serviço.
+
+K1 compatibility aliases are registered for every finance operation (`/k1/lex/financeiro`, dashboard, get, create, update and delete). They use the same tenant/role/owner checks and response schema as the corresponding `/v1` handlers.

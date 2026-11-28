@@ -24,6 +24,17 @@ from app.api.schemas.drive_schema import DriveSourceCreate, DriveSourceUpdate
 
 router = APIRouter()
 
+def _drive_source_response(source):
+    response = _row(source)
+    response.pop("service_account", None)
+    response["service_account_configured"] = bool(source.service_account)
+    return response
+
+def _drive_index_file_response(indexed_file):
+    response = _row(indexed_file)
+    response.pop("conteudo", None)
+    return response
+
 def _get_drive_service(service_account_json: str):
     """Cria cliente Google Drive a partir de service account"""
     try:
@@ -34,7 +45,7 @@ def _get_drive_service(service_account_json: str):
         )
         return build("drive", "v3", credentials=creds)
     except Exception as e:
-        raise HTTPException(400, f"Erro ao criar cliente Drive: {str(e)}")
+        raise HTTPException(400, "Credenciais do Google Drive invalidas")
 
 def _extrair_palavras_chave(nome: str) -> str:
     """Extrai palavras-chave do nome do arquivo"""
@@ -80,14 +91,14 @@ def criar_drive_source(body: DriveSourceCreate, db: Session = Depends(get_db), p
     db.add(source)
     db.commit()
     db.refresh(source)
-    return _row(source)
+    return _drive_source_response(source)
 
 @router.get("/k1/lex/drive-sources")
 def listar_drive_sources(db: Session = Depends(get_db), payload=Depends(require_admin)):
     """Lista todas as drive sources do tenant"""
     tenant_id = payload.get("tenant_id")
     sources = db.query(DriveSource).filter(DriveSource.tenant_id == tenant_id).all()
-    return [{**_row(s)} for s in sources]
+    return [_drive_source_response(source) for source in sources]
 
 @router.put("/k1/lex/drive-sources/{source_id}")
 def atualizar_drive_source(source_id: str, body: DriveSourceUpdate, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -99,7 +110,7 @@ def atualizar_drive_source(source_id: str, body: DriveSourceUpdate, db: Session 
     ).first()
     
     if not source:
-        raise HTTPException(404, "Source nÃ£o encontrada")
+        raise HTTPException(404, "Source não encontrada")
     
     for field, value in body.model_dump(exclude_none=True).items():
         setattr(source, field, value)
@@ -107,7 +118,7 @@ def atualizar_drive_source(source_id: str, body: DriveSourceUpdate, db: Session 
     source.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(source)
-    return _row(source)
+    return _drive_source_response(source)
 
 @router.post("/k1/lex/drive-sources/{source_id}/sincronizar")
 def sincronizar_drive_source(source_id: str, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -119,7 +130,7 @@ def sincronizar_drive_source(source_id: str, db: Session = Depends(get_db), payl
     ).first()
     
     if not source:
-        raise HTTPException(404, "Source nÃ£o encontrada")
+        raise HTTPException(404, "Source não encontrada")
     
     service = _get_drive_service(source.service_account)
     arquivos = _buscar_arquivos_drive(service, source.pasta_id)
@@ -153,18 +164,18 @@ def sincronizar_drive_source(source_id: str, db: Session = Depends(get_db), payl
     }
 
 @router.get("/k1/lex/drive-sources/{source_id}/arquivos")
-def listar_arquivos_indexados(source_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    """Lista arquivos indexados de uma source"""
+def listar_arquivos_indexados(source_id: str, db: Session = Depends(get_db), payload=Depends(require_admin)):
+    """Lista metadados de arquivos indexados de uma source para administradores."""
     tenant_id = payload.get("tenant_id")
     arquivos = db.query(IndexacaoArquivos).filter(
         IndexacaoArquivos.source_id == source_id,
         IndexacaoArquivos.tenant_id == tenant_id
     ).all()
-    return [{**_row(a)} for a in arquivos]
+    return [_drive_index_file_response(arquivo) for arquivo in arquivos]
 
 @router.get("/k1/lex/agentes/{agente_id}/drive-contexto")
 def obter_drive_contexto(agente_id: str, prompt: str = "", db: Session = Depends(get_db), payload=Depends(verify_token)):
-    """ObtÃ©m contexto do Drive para enriquecer prompt do agente (busca por palavras-chave)"""
+    """Obtém contexto do Drive para enriquecer prompt do agente (busca por palavras-chave)"""
     tenant_id = payload.get("tenant_id")
     
     agente = db.query(AgenteIA).filter(
@@ -173,7 +184,11 @@ def obter_drive_contexto(agente_id: str, prompt: str = "", db: Session = Depends
     ).first()
     
     if not agente:
-        raise HTTPException(404, "Agente nÃ£o encontrado")
+        raise HTTPException(404, "Agente não encontrado")
+    if payload.get("role") != "admin" and not (
+        agente.publico or agente.owner_user_id == payload.get("sub")
+    ):
+        raise HTTPException(403, "Acesso negado a este agente")
     
     palavras_prompt = prompt.lower().split() if prompt else []
     sources = db.query(DriveSource).filter(

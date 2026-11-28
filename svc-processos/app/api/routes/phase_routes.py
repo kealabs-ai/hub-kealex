@@ -14,28 +14,29 @@ from app.infrastructure.database.session import get_db
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+@router.post("/v1/lex/processos/avancar-fase")
 @router.post("/k1/lex/processos/avancar-fase")
 def avancar_fase(body: AvancarFaseIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     try:
-        logger.info(f"[AVANCAR_FASE] Iniciando avanco de fase para processo: {body.processoId}, nova fase: {body.faseAtual}")
+        logger.info("[AVANCAR_FASE] Phase update started")
         tenant_id = payload.get("tenant_id")
         
         p = _scoped_process(db, body.processoId, payload)
         if not p:
-            logger.error(f"[AVANCAR_FASE] Processo nao encontrado: {body.processoId}")
+            logger.warning("[AVANCAR_FASE] Process not found in authorized scope")
             raise HTTPException(404, "Processo nao encontrado")
-        logger.info(f"[AVANCAR_FASE] Processo encontrado: {p.numero}")
+        logger.info("[AVANCAR_FASE] Process authorization checked")
         
         fases = db.query(Fase).filter_by(processo_id=p.id).order_by(Fase.ordem).all()
         logger.info(f"[AVANCAR_FASE] Total de fases encontradas: {len(fases)}")
         
         if not fases:
-            logger.error(f"[AVANCAR_FASE] Nenhuma fase encontrada para o processo {body.processoId}")
+            logger.warning("[AVANCAR_FASE] No phases found for authorized process")
             raise HTTPException(400, "Nenhuma fase encontrada para este processo")
         
         if body.faseAtual < 0 or body.faseAtual >= len(fases):
-            logger.error(f"[AVANCAR_FASE] Fase invalida: {body.faseAtual}. Maximo: {len(fases) - 1}")
-            raise HTTPException(400, f"Nenhuma próxima fase disponível")
+            logger.warning("[AVANCAR_FASE] Invalid phase transition requested")
+            raise HTTPException(400, f"Nenhuma prÃƒÂ³xima fase disponÃƒÂ­vel")
         
         logger.info(f"[AVANCAR_FASE] Atualizando status das fases...")
         for i, fase in enumerate(fases):
@@ -43,13 +44,13 @@ def avancar_fase(body: AvancarFaseIn, db: Session = Depends(get_db), payload=Dep
                 fase.status = "concluida"
                 if not fase.data_conclusao:
                     fase.data_conclusao = datetime.utcnow()
-                logger.debug(f"[AVANCAR_FASE] Fase {i} ({fase.label}) marcada como concluida")
+                logger.debug("[AVANCAR_FASE] Phase index %s marked complete", i)
             elif i == body.faseAtual:
                 fase.status = "ativa"
-                logger.debug(f"[AVANCAR_FASE] Fase {i} ({fase.label}) marcada como ativa")
+                logger.debug("[AVANCAR_FASE] Phase index %s marked active", i)
             else:
                 fase.status = "futura"
-                logger.debug(f"[AVANCAR_FASE] Fase {i} ({fase.label}) marcada como futura")
+                logger.debug("[AVANCAR_FASE] Phase index %s marked pending", i)
             db.add(fase)
         
         p.fase_atual = body.faseAtual
@@ -63,10 +64,13 @@ def avancar_fase(body: AvancarFaseIn, db: Session = Depends(get_db), payload=Dep
         cliente = db.query(Cliente).filter_by(id=p_atualizado.cliente_id).first()
         return _to_dict(p_atualizado, cliente)
         
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"[AVANCAR_FASE] ERRO: {str(e)}", exc_info=True)
+        logger.error("[AVANCAR_FASE] Request failed type=%s", type(e).__name__)
         db.rollback()
-        raise HTTPException(500, f"Erro ao avancar fase: {str(e)}")
+        raise HTTPException(500, "Erro interno ao avancar fase")
+@router.post("/v1/lex/processos/{processo_id}/proximas-fases")
 @router.post("/k1/lex/processos/{processo_id}/proximas-fases")
 def proximas_fases(processo_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
     tenant_id = payload.get("tenant_id")
@@ -77,17 +81,18 @@ def proximas_fases(processo_id: str, db: Session = Depends(get_db), payload=Depe
     fases = db.query(Fase).filter_by(processo_id=processo_id).order_by(Fase.ordem).all()
     return build_next_phases(fases, p.fase_atual)
 
+@router.get("/v1/lex/processos/{processo_id}/debug-fases")
 @router.get("/k1/lex/processos/{processo_id}/debug-fases")
 def debug_fases(processo_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    logger.info(f"[DEBUG_FASES] Verificando fases do processo: {processo_id}")
+    logger.info("[DEBUG_FASES] Phase diagnostic requested")
     tenant_id = payload.get("tenant_id")
     
     p = _scoped_process(db, processo_id, payload)
     if not p:
-        logger.error(f"[DEBUG_FASES] Processo nao encontrado: {processo_id}")
+        logger.warning("[DEBUG_FASES] Process not found in authorized scope")
         raise HTTPException(404, "Processo nao encontrado")
     
-    logger.info(f"[DEBUG_FASES] Processo encontrado: {p.numero}")
+    logger.info("[DEBUG_FASES] Process authorization checked")
     
     fases = db.query(Fase).filter_by(processo_id=processo_id).order_by(Fase.ordem).all()
     logger.info(f"[DEBUG_FASES] Total de fases encontradas: {len(fases)}")
@@ -105,7 +110,7 @@ def debug_fases(processo_id: str, db: Session = Depends(get_db), payload=Depends
             "updated_at": f.updated_at.isoformat()
         }
         fases_info.append(info)
-        logger.debug(f"[DEBUG_FASES] Fase: {info}")
+        logger.debug("[DEBUG_FASES] Phase diagnostic record")
     
     return {
         "processo_id": processo_id,

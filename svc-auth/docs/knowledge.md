@@ -154,3 +154,18 @@ Para gerar a imagem Docker a partir da raiz de `svc-auth`:
 docker build -t svc-auth:teste .
 docker image ls svc-auth
 ```
+
+## Escopo do token de pré-cadastro
+
+`pre=true` identifica um token temporário usado pelo checkout e não equivale a uma sessão da plataforma. Validadores gerais recusam essa claim com 403. No `svc-auth` e no fallback central, uma dependência separada é usada somente por criar cliente Asaas, assinar checkout e consultar billing status; demais rotas permanecem no validador geral. Não adicione `verify_checkout_token` a novas rotas sem requisito explícito e revisão de autorização.
+
+## Checkout hospedado Asaas (Kealex 2.0)
+
+O tenant pode armazenar `asaas_checkout_id` como `VARCHAR(80) NULL` para retomar um checkout recorrente hospedado. A migration versionada também cria o índice `idx_tenants_asaas_checkout_id`; os modelos de `svc-auth` e do fallback central mantêm o mesmo tamanho e nulabilidade. O contrato é coberto por teste unitário sem conexão ao banco. A migration continua pendente de ensaio em MySQL descartável, validação do schema-alvo pelo responsável do banco e aprovações de gateway/PCI. `create_all()` não substitui essa migration; não aplicar em banco compartilhado.
+
+
+## Inicializacao do banco: redacao de excecoes - 27/11/2026
+Em falha de `_init_db`, o servico registra somente o tipo da excecao e propaga `RuntimeError` generico sem cadeia visivel. Texto de excecao, SQL, credenciais e traceback nao devem ser enviados a logs/respostas. A cobertura de regressao esta em `tests/unit/test_db_init_logging_privacy.py`; usa schema creation mockado e nao conecta a banco.
+
+## Privacidade de erros Asaas (2026-11-27)
+Falhas nas rotas de cadastro/atualizacao de pagador e de assinatura/QR Code PIX retornam mensagens Kealex controladas, sem interpolar `response.text` ou `errors` do provedor. Os testes `tests/unit/test_provider_error_privacy.py` simulam respostas com CPF/token e resposta nao-JSON; eles confirmam que o corpo do provedor nao e interpretado nem retornado. Nenhuma chamada externa e feita nos testes.

@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ["KEALEX_DB_HOST"] = ""
@@ -24,6 +25,7 @@ from app.infrastructure.database.models.analysis_model import (
 )
 from app.infrastructure.database.session import get_db
 from app.main import app
+from app.infrastructure.security.antivirus import MalwareDetectedError, scan_file
 
 
 class GoogleDriveRouteTests(unittest.TestCase):
@@ -86,16 +88,102 @@ class GoogleDriveRouteTests(unittest.TestCase):
                     conversation = client.post(f"{base}/conversas", json={})
                     self.assertEqual(conversation.status_code, 201)
                     conversation_id = conversation.json()["id"]
-                    with patch("app.api.routes.document_analysis_routes.GoogleDriveClient.upload", return_value={
+
+                    # A conversation belongs to both its tenant and its user.
+                    # Reject cross-owner uploads before touching scanner or Drive.
+                    for unauthorized_actor in (
+                        {"id": "user-2", "tenant_id": "tenant-1"},
+                        {"id": "user-1", "tenant_id": "tenant-2"},
+                    ):
+                        actor.update(unauthorized_actor)
+                        with self.subTest(actor=unauthorized_actor), patch(
+                            "app.api.routes.document_analysis_routes.scan_file"
+                        ) as denied_scanner, patch(
+                            "app.api.routes.document_analysis_routes.GoogleDriveClient.upload"
+                        ) as denied_drive_upload:
+                            denied = client.post(
+                                f"{base}/conversas/{conversation_id}/documentos",
+                                files={"file": ("contrato.txt", b"Conteudo juridico.", "text/plain")},
+                            )
+                        self.assertEqual(denied.status_code, 404)
+                        denied_scanner.assert_not_called()
+                        denied_drive_upload.assert_not_called()
+
+                    actor.update({"id": "user-1", "tenant_id": "tenant-1"})
+
+                    with patch(
+                        "app.api.routes.document_analysis_routes.CLAMD_HOST",
+                        "",
+                    ), patch(
+                        "app.api.routes.document_analysis_routes.scan_file",
+                        wraps=scan_file,
+                    ) as scanner, patch(
+                        "app.api.routes.document_analysis_routes.GoogleDriveClient.upload"
+                    ) as blocked_drive_upload, patch(
+                        "app.api.routes.document_analysis_routes._extract_file"
+                    ) as blocked_extractor:
+                        blocked = client.post(
+                            f"{base}/conversas/{conversation_id}/documentos",
+                            files={"file": ("contrato.txt", b"Conteudo juridico do contrato.", "text/plain")},
+                        )
+                    self.assertEqual(blocked.status_code, 503)
+                    scanner.assert_called_once()
+                    scanned_path, scanner_host, _, _ = scanner.call_args.args
+                    self.assertEqual(scanner_host, "")
+                    self.assertFalse(Path(scanned_path).exists())
+                    blocked_drive_upload.assert_not_called()
+                    blocked_extractor.assert_not_called()
+                    with test_session() as db:
+                        self.assertEqual(db.query(AnaliseDocumento).count(), 0)
+
+                    malware_staged_paths = []
+
+                    def scanner_detects_malware(path, host, port, timeout):
+                        malware_staged_paths.append(Path(path))
+                        raise MalwareDetectedError("synthetic malware verdict")
+
+                    with patch(
+                        "app.api.routes.document_analysis_routes.scan_file",
+                        side_effect=scanner_detects_malware,
+                    ), patch(
+                        "app.api.routes.document_analysis_routes.GoogleDriveClient.upload"
+                    ) as malware_drive_upload, patch(
+                        "app.api.routes.document_analysis_routes._extract_file"
+                    ) as malware_extractor:
+                        malware = client.post(
+                            f"{base}/conversas/{conversation_id}/documentos",
+                            files={"file": ("contrato.txt", b"Conteudo juridico do contrato.", "text/plain")},
+                        )
+                    self.assertEqual(malware.status_code, 422)
+                    self.assertFalse(malware_staged_paths[0].exists())
+                    malware_drive_upload.assert_not_called()
+                    malware_extractor.assert_not_called()
+                    with test_session() as db:
+                        self.assertEqual(db.query(AnaliseDocumento).count(), 0)
+
+                    upload_bytes = b"Conteudo juridico do contrato."
+                    clean_staged_paths = []
+
+                    def scanner_accepts_staged_file(path, host, port, timeout):
+                        staged_path = Path(path)
+                        clean_staged_paths.append(staged_path)
+                        self.assertEqual(staged_path.read_bytes(), upload_bytes)
+
+                    with patch(
+                        "app.api.routes.document_analysis_routes.scan_file",
+                        side_effect=scanner_accepts_staged_file,
+                    ) as scanner, patch("app.api.routes.document_analysis_routes.GoogleDriveClient.upload", return_value={
                         "id": "drive-file-1",
                         "webViewLink": "https://drive.google.com/file/d/drive-file-1",
                     }) as drive_upload:
                         uploaded = client.post(
                             f"{base}/conversas/{conversation_id}/documentos",
-                            files={"file": ("contrato.txt", b"Conteudo juridico do contrato.", "text/plain")},
+                            files={"file": ("contrato.txt", upload_bytes, "text/plain")},
                         )
                     self.assertEqual(uploaded.status_code, 201)
                     self.assertEqual(uploaded.json()["driveUrl"], "https://drive.google.com/file/d/drive-file-1")
+                    scanner.assert_called_once()
+                    self.assertFalse(clean_staged_paths[0].exists())
                     drive_upload.assert_called_once()
                     with test_session() as db:
                         stored_document = db.query(AnaliseDocumento).one()

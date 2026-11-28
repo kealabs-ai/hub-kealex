@@ -44,8 +44,8 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
         with urllib.request.urlopen(request, timeout=120) as response:
             result = _json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise HTTPException(502, f"A OpenAI respondeu com erro ({exc.code}): {detail[:1000]}") from exc
+        # Provider bodies can echo prompts, documents, or credentials. Do not expose them.
+        raise HTTPException(502, f"A OpenAI respondeu com erro ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise HTTPException(502, "NÃ£o foi possÃ­vel conectar Ã  OpenAI.") from exc
     return result.get("output_text") or "".join(
@@ -79,7 +79,7 @@ def _provider_response(provider: str, api_key: str, model: str, system_prompt: s
         detail = exc.read().decode("utf-8", errors="replace")
         if provider == "groq" and exc.code == 403 and "1010" in detail:
             raise HTTPException(502, "O acesso do servidor ao Groq foi bloqueado pelo Cloudflare (erro 1010). Confira as regras de segurança ou a rota de saída do servidor no provedor.") from exc
-        raise HTTPException(502, f"{provider} respondeu com erro ({exc.code}): {detail[:1000]}") from exc
+        raise HTTPException(502, f"O provedor {provider} respondeu com erro ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise HTTPException(502, f"Não foi possível conectar ao provedor {provider}.") from exc
     if provider == "claude":

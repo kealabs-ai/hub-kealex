@@ -24,3 +24,6 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertIn("/k1/lex/cobrancas", paths)
         self.assertIn("/v1/lex/cobrancas", paths)
         self.assertIn("/cobrancas", paths)
+        self.assertIn("/k1/lex/cobrancas/pagador", paths)
+        self.assertIn("/v1/lex/cobrancas/pagador", paths)
+        self.assertIn("/cobrancas/pagador", paths)

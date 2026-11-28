@@ -3,12 +3,11 @@ from typing import Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.api.dependencies import get_activity_owner
+from app.api.dependencies import activity_access_guard, get_activity_owner
 from app.api.schemas.activity_schema import ActivityCreate, ActivityUpdate, ActivityColumnCreate, ActivityColumnUpdate, ActivityDelete, ActivityColumnDelete
 from app.application.use_cases.activity_support import ensure_activity_columns, activity_column_to_dict, activity_to_dict
 from app.infrastructure.database.models.activity_model import Activity, ActivityColumn, ActivityStatusHistory
 from app.infrastructure.database.session import get_db
-from app.infrastructure.security.jwt_provider import verify_token
 
 router = APIRouter()
 
@@ -17,7 +16,7 @@ router = APIRouter()
 @router.get("/api/activities/columns")
 @router.get("/k1/lex/activities/columns")
 @router.get("/v1/lex/activities/columns")
-def list_activity_columns(token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def list_activity_columns(token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     return [activity_column_to_dict(row) for row in ensure_activity_columns(db, user_id, tenant_id)]
 
@@ -26,7 +25,7 @@ def list_activity_columns(token: dict = Depends(verify_token), db: Session = Dep
 @router.post("/api/activities/columns", status_code=201)
 @router.post("/k1/lex/activities/columns", status_code=201)
 @router.post("/v1/lex/activities/columns", status_code=201)
-def create_activity_column(body: ActivityColumnCreate, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def create_activity_column(body: ActivityColumnCreate, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     columns = ensure_activity_columns(db, user_id, tenant_id)
     title = body.title.strip()
@@ -44,7 +43,7 @@ def create_activity_column(body: ActivityColumnCreate, token: dict = Depends(ver
 @router.post("/api/activities/columns/update")
 @router.post("/k1/lex/activities/columns/update")
 @router.post("/v1/lex/activities/columns/update")
-def update_activity_column(body: ActivityColumnUpdate, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def update_activity_column(body: ActivityColumnUpdate, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     row = db.query(ActivityColumn).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
@@ -72,7 +71,7 @@ def update_activity_column(body: ActivityColumnUpdate, token: dict = Depends(ver
 @router.post("/api/activities/columns/delete")
 @router.post("/k1/lex/activities/columns/delete")
 @router.post("/v1/lex/activities/columns/delete")
-def delete_activity_column(body: ActivityColumnDelete, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def delete_activity_column(body: ActivityColumnDelete, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     row = db.query(ActivityColumn).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
@@ -91,7 +90,7 @@ def delete_activity_column(body: ActivityColumnDelete, token: dict = Depends(ver
 @router.get("/api/activities")
 @router.get("/k1/lex/activities")
 @router.get("/v1/lex/activities")
-def list_activities(status: Optional[str] = None, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def list_activities(status: Optional[str] = None, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     if status is not None and not db.query(ActivityColumn).filter_by(id=status, user_id=user_id, tenant_id=tenant_id).first():
         raise HTTPException(400, "Status de atividade inválido")
@@ -105,7 +104,7 @@ def list_activities(status: Optional[str] = None, token: dict = Depends(verify_t
 @router.post("/api/activities", status_code=201)
 @router.post("/k1/lex/activities", status_code=201)
 @router.post("/v1/lex/activities", status_code=201)
-def create_activity(body: ActivityCreate, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def create_activity(body: ActivityCreate, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     columns = ensure_activity_columns(db, user_id, tenant_id)
     if body.status not in {column.id for column in columns}:
@@ -143,7 +142,7 @@ def create_activity(body: ActivityCreate, token: dict = Depends(verify_token), d
 @router.post("/api/activities/update")
 @router.post("/k1/lex/activities/update")
 @router.post("/v1/lex/activities/update")
-def update_activity(body: ActivityUpdate, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def update_activity(body: ActivityUpdate, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     row = db.query(Activity).filter(
         Activity.id == body.id,
@@ -189,7 +188,7 @@ def update_activity(body: ActivityUpdate, token: dict = Depends(verify_token), d
 @router.post("/api/activities/delete")
 @router.post("/k1/lex/activities/delete")
 @router.post("/v1/lex/activities/delete")
-def delete_activity(body: ActivityDelete, token: dict = Depends(verify_token), db: Session = Depends(get_db)):
+def delete_activity(body: ActivityDelete, token: dict = Depends(activity_access_guard), db: Session = Depends(get_db)):
     user_id, tenant_id = get_activity_owner(token)
     row = db.query(Activity).filter(
         Activity.id == body.id,

@@ -37,6 +37,11 @@ class TenantAccessTests(unittest.TestCase):
         with self.assertRaises(TenantAccessDenied):
             check_tenant_access(tenant, "advogado")
 
+    def test_trial_without_expiration_is_denied(self):
+        tenant = SimpleNamespace(ativo=True, plano="trial", trial_expires_at=None)
+        with self.assertRaises(TenantAccessDenied):
+            check_tenant_access(tenant, "advogado")
+
 
 class SubscriptionPeriodTests(unittest.TestCase):
     def test_payment_grants_period_once(self):

@@ -1,6 +1,9 @@
 import unittest
+import io
+from unittest.mock import patch
+from urllib.error import HTTPError
 from fastapi import HTTPException
-from app.api.routes.tracked_process_routes import _merge, _normalizar_cnj, _scope
+from app.api.routes.tracked_process_routes import _consultar_fornecedor, _merge, _normalizar_cnj, _scope
 
 
 class TrackedProcessTests(unittest.TestCase):
@@ -23,6 +26,17 @@ class TrackedProcessTests(unittest.TestCase):
     def test_lawyer_scope_is_user_and_other_roles_are_tenant(self):
         self.assertEqual(_scope({"role": "advogado", "tenant_id": "t1", "sub": "u1"}), "u1")
         self.assertEqual(_scope({"role": "escritorio", "tenant_id": "t1", "sub": "u1"}), "t1")
+
+    def test_upstream_error_body_is_not_relayed(self):
+        body = b'{"detail":{"message":"CPF=52998224725 private database error"}}'
+        error = HTTPError("http://svc-integracoes/processo", 404, "Not Found", {}, io.BytesIO(body))
+        with patch("app.api.routes.tracked_process_routes.urlopen", side_effect=error):
+            with self.assertRaises(HTTPException) as raised:
+                _consultar_fornecedor("00180631920138260002", "Bearer test")
+
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertNotIn("52998224725", str(raised.exception.detail))
+        self.assertNotIn("private database error", str(raised.exception.detail))
 
 
 if __name__ == "__main__":

@@ -56,8 +56,8 @@ class _DeferredPublisher:
             self._channel = await self._connection.channel(publisher_confirms=True)
             await self._channel.declare_queue("kealex.access.audit", durable=True)
             await self._flush()
-        except Exception:
-            logger.exception("RabbitMQ access audit unavailable")
+        except Exception as exc:
+            logger.error("RabbitMQ access audit unavailable type=%s", type(exc).__name__)
 
     async def close(self):
         if self._connection and not self._connection.is_closed:
@@ -79,10 +79,10 @@ class _DeferredPublisher:
                     routing_key="kealex.access.audit",
                     mandatory=True,
                 )
-            except Exception:
+            except Exception as exc:
                 with _lock:
                     self._pending.insert(0, event)
-                logger.exception("Could not publish access audit event")
+                logger.error("Could not publish access audit event type=%s", type(exc).__name__)
                 return
 
 

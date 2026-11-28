@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import auth_guard, verify_token
 from app.api.schemas.process_schema import ProcessoIn, ProcessoGetIn, ProcessoUpdate, ProcessoDeleteIn, FaseIn, AvancarFaseIn
 from app.application.use_cases.process_access import _scoped_process
-from app.application.use_cases.process_presenter import _enrich, _to_dict
+from app.application.use_cases.process_presenter import _enrich, _process_client, _to_dict
 from app.application.use_cases.phase_queries import build_next_phases
 from app.domain.entities.process_status import StatusEnum
 from app.infrastructure.database.models.processo_model import Cliente, Fase, Processo, ProcessClient
@@ -15,49 +15,50 @@ from app.infrastructure.database.session import get_db
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+@router.get("/v1/lex/processos")
 @router.get("/k1/lex/processos")
 def list_processos(db: Session = Depends(get_db), payload=Depends(auth_guard)):
     role, uid, tid = payload.get("role"), payload.get("sub"), payload.get("tenant_id")
     q = db.query(Processo).filter_by(tenant_id=tid)
     
-    if role == "cliente":
-        q = q.filter_by(cliente_id=uid)
-    elif role == "advogado":
+    if role == "advogado":
         q = q.filter_by(advogado_id=uid, user_id=uid)
     elif role != "admin":
         raise HTTPException(403, "Acesso negado")
     
-    return _enrich(db, q.all())
+    return _enrich(db, q.all(), payload)
 
+@router.post("/v1/lex/processos/get")
 @router.post("/k1/lex/processos/get")
 def get_processo(body: ProcessoGetIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     tenant_id = payload.get("tenant_id")
     p = _scoped_process(db, body.id, payload)
     if not p:
         raise HTTPException(404, "Nao encontrado")
-    cliente = db.query(Cliente).filter_by(id=p.cliente_id).first()
+    cliente = _process_client(db, p, payload)
     return _to_dict(p, cliente)
 
+@router.post("/v1/lex/processos", status_code=201)
 @router.post("/k1/lex/processos", status_code=201)
 def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     try:
-        logger.info(f"[CREATE_PROCESSO] Iniciando criacao de processo: {body.numero}")
+        logger.info("[CREATE_PROCESSO] Process creation started")
         tenant_id = payload.get("tenant_id")
         if payload.get("role") not in ("admin", "advogado"):
             raise HTTPException(403, "Acesso negado")
-        logger.info(f"[CREATE_PROCESSO] Tenant ID: {tenant_id}")
+        logger.info("[CREATE_PROCESSO] Tenant authorization checked")
         
         cliente_query = db.query(Cliente).filter_by(id=body.clienteId, tenant_id=tenant_id)
         if payload.get("role") == "advogado":
             cliente_query = cliente_query.filter_by(advogado_id=payload.get("sub"))
         cliente = cliente_query.first()
         if not cliente:
-            logger.error(f"[CREATE_PROCESSO] Cliente nao encontrado: {body.clienteId}")
+            logger.warning("[CREATE_PROCESSO] Client reference not found in tenant scope")
             raise HTTPException(404, "Cliente nao encontrado")
-        logger.info(f"[CREATE_PROCESSO] Cliente encontrado: {cliente.nome}")
+        logger.info("[CREATE_PROCESSO] Client reference validated")
         
         processo_id = str(uuid.uuid4())
-        logger.info(f"[CREATE_PROCESSO] Novo ID do processo: {processo_id}")
+        logger.info("[CREATE_PROCESSO] Process record prepared")
         
         p = Processo(
             id=processo_id,
@@ -90,7 +91,7 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
             if not linked_client:
                 raise HTTPException(404, "Cliente vinculado não encontrado neste escritório")
             db.add(ProcessClient(
-                id=str(uuid.uuid4()), tenant_id=tenant_id, processo_id=process_id,
+                id=str(uuid.uuid4()), tenant_id=tenant_id, processo_id=processo_id,
                 cliente_id=linked_client.id, posicao_processual=link.get("proceduralRole") or "Interessado",
                 polo_processual=link.get("proceduralPole"), cliente_principal=int(bool(link.get("isPrimary"))),
                 snapshot_qualificacao={"nome": linked_client.nome, "email": linked_client.email,
@@ -106,8 +107,7 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
                     "representanteLegal": linked_client.representante_legal, "whatsapp": linked_client.whatsapp},
                 observacoes=link.get("notes"), criado_por=payload["sub"], ativo=1,
             ))
-        db.commit()
-        logger.info(f"[CREATE_PROCESSO] Processo criado com sucesso: {processo_id}")
+        logger.info("[CREATE_PROCESSO] Process and client links prepared")
         
         fases_padrao = [
             Fase(id=str(uuid.uuid4()), processo_id=p.id, label="Protocolo", ordem=0, status="ativa"),
@@ -118,13 +118,13 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
             Fase(id=str(uuid.uuid4()), processo_id=p.id, label="Recurso", ordem=5, status="futura"),
             Fase(id=str(uuid.uuid4()), processo_id=p.id, label="Encerrado", ordem=6, status="futura"),
         ]
-        logger.info(f"[CREATE_PROCESSO] Criando {len(fases_padrao)} fases para o processo {processo_id}")
+        logger.info("[CREATE_PROCESSO] Default phases prepared count=%s", len(fases_padrao))
         
         for i, fase in enumerate(fases_padrao):
-            logger.debug(f"[CREATE_PROCESSO] Adicionando fase {i}: {fase.label} (ID: {fase.id}, processo_id: {fase.processo_id})")
+            logger.debug("[CREATE_PROCESSO] Default phase added")
             db.add(fase)
         
-        logger.info(f"[CREATE_PROCESSO] Fazendo commit das fases...")
+        logger.info("[CREATE_PROCESSO] Saving process, client links and phases atomically")
         db.commit()
         logger.info(f"[CREATE_PROCESSO] Fases criadas com sucesso")
         
@@ -134,7 +134,7 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
         fases_verificacao = db.query(Fase).filter_by(processo_id=p.id).all()
         logger.info(f"[CREATE_PROCESSO] Verificacao: {len(fases_verificacao)} fases encontradas no banco")
         for fv in fases_verificacao:
-            logger.debug(f"[CREATE_PROCESSO] Fase encontrada: {fv.label} (ID: {fv.id}, status: {fv.status})")
+            logger.debug("[CREATE_PROCESSO] Phase verification completed")
         
         resultado = _to_dict(p, cliente)
         logger.info(f"[CREATE_PROCESSO] Processo criado com sucesso com {len(resultado.get('fases', []))} fases")
@@ -144,10 +144,11 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
         db.rollback()
         raise
     except Exception as e:
-        logger.error(f"[CREATE_PROCESSO] ERRO: {str(e)}", exc_info=True)
+        logger.error("[CREATE_PROCESSO] Request failed type=%s", type(e).__name__)
         db.rollback()
-        raise HTTPException(500, f"Erro ao criar processo: {str(e)}")
+        raise HTTPException(500, "Erro interno ao criar processo")
 
+@router.post("/v1/lex/processos/update")
 @router.post("/k1/lex/processos/update")
 def update_processo(body: ProcessoUpdate, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     tenant_id = payload.get("tenant_id")
@@ -158,9 +159,10 @@ def update_processo(body: ProcessoUpdate, db: Session = Depends(get_db), payload
         setattr(p, k, v)
     p.updated_at = datetime.utcnow()
     db.commit(); db.refresh(p)
-    cliente = db.query(Cliente).filter_by(id=p.cliente_id).first()
+    cliente = _process_client(db, p, payload)
     return _to_dict(p, cliente)
 
+@router.post("/v1/lex/processos/delete")
 @router.post("/k1/lex/processos/delete")
 def delete_processo(body: ProcessoDeleteIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     tenant_id = payload.get("tenant_id")

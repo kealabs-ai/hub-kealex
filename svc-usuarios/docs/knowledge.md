@@ -75,3 +75,12 @@ python -m unittest discover -s tests/integration -v
 docker build -t svc-usuarios:teste .
 docker image ls svc-usuarios
 ```
+
+
+## K1 user list compatibility alias
+
+`GET /k1/lex/usuarios` is an alias of `GET /v1/lex/usuarios`; both invoke the same tenant/office-scoped handler and response presenter. Other user-management operations retain their existing V1 contracts.
+
+
+## Acesso DataJud
+A consulta DataJud usa `legal_resource_guard` e nega `role=cliente` enquanto o v?nculo entre login e cadastro de cliente n?o for verificado. A guarda ? resolvida antes da depend?ncia de banco da rota e antes de chamar o CNJ/DataJud. Outros pap?is autenticados preservam o comportamento anterior; a amplitude de acesso deles n?o est? aprovada por esta regra. Testes locais: `tests/unit/test_datajud_authorization.py` e request de integra??o que garante 403 sem banco nem provedor.

@@ -15,9 +15,21 @@ def create_access_token(user: Usuario) -> str:
         ALGORITHM,
     )
 
+def verify_checkout_token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    try:
+        payload = jwt.decode(creds.credentials, KEALEX_SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        raise HTTPException(401, "Token inv\u00e1lido")
+    if not payload.get("tenant_id") or not payload.get("sub"):
+        raise HTTPException(401, "Token sem tenant ou usuario")
+    return payload
+
+
 def verify_token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     try:
         payload = jwt.decode(creds.credentials, KEALEX_SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("pre") is True:
+            raise HTTPException(403, "Token temporario restrito ao faturamento")
         if not payload.get("tenant_id") or not payload.get("sub"):
             raise HTTPException(401, "Token sem tenant ou usu�rio")
         return payload

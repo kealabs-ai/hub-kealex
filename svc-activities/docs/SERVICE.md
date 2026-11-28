@@ -76,3 +76,10 @@ python -m unittest discover -s tests/integration -v
 docker build -t svc-activities:teste .
 docker image ls svc-activities
 ```
+
+## Privacidade de logs
+O middleware registra apenas método, caminho e status HTTP. Corpos, query strings e mensagens de exceção não devem ser enviados aos logs; erros da inicialização do banco registram somente o tipo.
+
+
+## Autorizacao de atividades e identidade do cliente
+Todos os oito endpoints de atividades usam `activity_access_guard`, que nega `role=cliente` com HTTP 403 enquanto nao houver associacao verificada entre identidade de login e cadastro de cliente. A regra tambem esta no fallback central. Nenhuma permissao nova foi aprovada para os outros papeis: filtros por usuario/tenant existentes permanecem, e escopo de advogado, escritorio, juridico e admin ainda exige matriz e aprovacao. Cobertura local: teste unitario da guarda e binding de todas as rotas, request HTTP 403 antes de obter DB, e contrato do fallback central.

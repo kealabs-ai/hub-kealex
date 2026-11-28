@@ -31,3 +31,10 @@ As credenciais de Google Drive são fornecidas pelo cliente no fluxo de cadastro
 ## Desenvolvimento
 
 Use Python 3.12, de acordo com o Dockerfile. Após instalar `requirements.txt`, rode `python -m unittest discover -s tests -v`. Gere a imagem com `docker build -t svc-configuracoes:teste .` a partir desta pasta.
+
+## Redacao das credenciais Google Drive
+
+Os endpoints administrativos de `/k1/lex/drive-sources` mantem `service_account` apenas na persistencia e no uso interno da sincronizacao. As respostas de criacao, listagem e atualizacao removem o JSON da credencial e informam somente `service_account_configured`; nunca retornar a chave privada ao cliente.
+A listagem `/k1/lex/drive-sources/{source_id}/arquivos` exige papel `admin` e retorna metadados sem `conteudo`. O endpoint `/k1/lex/agentes/{agente_id}/drive-contexto` respeita visibilidade do agente: admin pode ler agentes do tenant; demais usuarios autenticados so podem consultar agentes publicos ou os proprios agentes privados.
+
+Respostas de erro HTTP de provedores de IA nao devem repassar o corpo externo, pois ele pode conter prompts, documentos ou credenciais. As rotas usam mensagens controladas e preservam o status 502; a excecao especial de bloqueio Cloudflare do Groq usa apenas um codigo reconhecido, nunca o corpo completo. A regressao `tests/unit/test_ai_provider_error_privacy.py` simula erros OpenAI e Anthropic.

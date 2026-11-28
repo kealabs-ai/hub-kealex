@@ -18,8 +18,26 @@ def _to_dict(p: Processo, cliente: Cliente = None):
         "createdAt": p.created_at.isoformat(), "updatedAt": p.updated_at.isoformat()
     }
 
-def _enrich(db: Session, processos: list[Processo]):
+def _process_client(db: Session, process: Processo, payload: dict):
+    query = db.query(Cliente).filter(
+        Cliente.id == process.cliente_id,
+        Cliente.tenant_id == process.tenant_id,
+    )
+    if payload.get("role") == "advogado":
+        query = query.filter(Cliente.advogado_id == payload.get("sub"))
+    return query.first()
+
+
+def _enrich(db: Session, processos: list[Processo], payload: dict):
+    if not processos:
+        return []
     ids = list({p.cliente_id for p in processos})
-    clientes = {c.id: c for c in db.query(Cliente).filter(Cliente.id.in_(ids)).all()}
+    query = db.query(Cliente).filter(
+        Cliente.id.in_(ids),
+        Cliente.tenant_id == payload.get("tenant_id"),
+    )
+    if payload.get("role") == "advogado":
+        query = query.filter(Cliente.advogado_id == payload.get("sub"))
+    clientes = {c.id: c for c in query.all()}
     return [_to_dict(p, clientes.get(p.cliente_id)) for p in processos]
 

@@ -52,3 +52,10 @@ O Dockerfile usa Python 3.11. Instale `requirements.txt` com essa versão e exec
 python -m unittest discover -s tests -v
 docker build -t svc-escritorios:teste .
 ```
+
+
+## Atualizacao de seguranca - associacao de escritorio
+A rota `POST /v1/lex/escritorios/associar-codigo` restringe a busca do codigo e a contagem de quota ao `tenant_id` do usuario; codigos de outro tenant retornam 404 sem associar o advogado. A consulta final em `get_escritorio` tambem permanece tenant-scoped para advogados. Testes locais: `tests/unit/test_office_authorization.py`.
+
+## Restricao de visibilidade por papel
+As rotas de listagem e consulta aceitam apenas `admin`, `escritorio`, `advogado` e `juridico`. Papéis `cliente` e desconhecidos recebem HTTP 403. Os filtros de tenant e de escritorio/advogado permanecem em vigor. O teste de integracao cobre GET e POST sem executar SQL da rota; suite local passou 7/7 usando stub de `bcrypt` porque essa dependencia esta ausente do Python 3.13 local. Reexecute no runtime Python 3.11 declarado antes de release.

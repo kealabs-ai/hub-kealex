@@ -24,6 +24,10 @@ Os requests e respostas usam campos camelCase; os valores de data são strings `
 
 As rotas protegidas exigem `tenant_id` e `sub` no JWT assinado e consultam o estado atual do tenant no MySQL. O tenant nunca é inferido de `sub`.
 
+As rotas de prazo aceitam apenas os perfis internos `admin`, `escritorio`, `advogado` e `juridico`. Clientes recebem 403 até a associação login-cliente ser definida. O perfil advogado tem escopo por `advogado_id`; ao criar, o processo deve pertencer ao tenant e ao usuário autenticado.
+
 Configure o banco via `KEALEX_DATABASE_URL` ou `KEALEX_DB_HOST`, `KEALEX_DB_NAME`, `KEALEX_DB_USER`, `KEALEX_DB_PASSWORD` e `KEALEX_DB_PORT` opcional. Configure `KEALEX_SECRET_KEY` ou `KEALEX_JWT_SECRET` para validar JWT.
 
 Use Python 3.12 conforme o Dockerfile. Instale `requirements.txt`; execute `python -m unittest discover -s tests -v` e construa com `docker build -t svc-prazos:teste .` dentro do diretório do serviço.
+
+K1 compatibility aliases are registered for all deadline operations (`/k1/lex/prazos`, get, vencendo, by-processo, create, update and delete). They share the same tenant/role/owner checks and response schemas as `/v1`.

@@ -42,6 +42,24 @@ class ActivityRouteTests(unittest.TestCase):
         expected = {(prefix + suffix, method) for prefix in prefixes for suffix, method in operations}
         self.assertTrue(expected.issubset(routes), expected - routes)
 
+    def test_client_role_is_denied_before_activity_database_access(self):
+        def unused_db():
+            raise AssertionError("database dependency must not run for a denied client")
+            yield
+
+        app.dependency_overrides[get_db] = unused_db
+        app.dependency_overrides[verify_token] = lambda: {
+            "role": "cliente", "sub": "client-1", "tenant_id": "tenant-1"
+        }
+        try:
+            with patch("app.main.initialize_database"):
+                with TestClient(app) as client:
+                    response = client.get("/k1/lex/activities")
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["detail"], "Acesso de cliente indisponivel")
+        finally:
+            app.dependency_overrides.clear()
+
     def test_activity_status_changes_record_history_and_entry_time(self):
         engine = create_engine(
             "sqlite://",

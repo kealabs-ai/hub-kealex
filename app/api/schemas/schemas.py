@@ -1,7 +1,7 @@
 from datetime import date
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, SecretStr
 
 from app.domain.entities.enums import StatusEnum
 
@@ -122,9 +122,6 @@ class AgenteIAUpdate(BaseModel):
     ativo: Optional[bool] = None
     publico: Optional[bool] = None
 
-class CreditCardIn(BaseModel):
-    holderName: str; number: str; expiryMonth: str; expiryYear: str; ccv: str
-
 class HolderInfoIn(BaseModel):
     name: str; email: str; cpfCnpj: str; postalCode: str; addressNumber: str
     addressComplement: str | None = None; phone: str | None = None; mobilePhone: str | None = None
@@ -132,11 +129,13 @@ class HolderInfoIn(BaseModel):
 
 class AssinarIn(BaseModel):
     plano: str; asaasCustomerId: str; periodicidade: str = "mensal"
-    creditCard: CreditCardIn; holderInfo: HolderInfoIn; remoteIp: str = "127.0.0.1"
+    class Config:
+        extra = "forbid"
 
 class AssinarOut(BaseModel):
     subscriptionId: str; plano: str; periodicidade: str; status: str
     nextDueDate: str; value: float; valorMensal: float; desconto: float
+    checkoutUrl: str | None = None
 
 class AssinarPreviewOut(BaseModel):
     plano: str; descricaoPlano: str; periodicidade: str
@@ -237,7 +236,7 @@ class AIUserPolicyIn(BaseModel):
     monthly_token_limit: Optional[int] = None
 
 class _CreditCardIn(BaseModel):
-    holderName: str; number: str; expiryMonth: str; expiryYear: str; ccv: str
+    holderName: str; number: SecretStr; expiryMonth: str; expiryYear: str; ccv: SecretStr
 
 class _CreditCardHolderInfoIn(BaseModel):
     name: str; email: str; cpfCnpj: str; postalCode: str; addressNumber: str
@@ -248,10 +247,19 @@ class PagamentoIn(BaseModel):
     billingType: str
     customer: str
     description: Optional[str] = None
-    creditCardToken: Optional[str] = None
+    creditCardToken: Optional[SecretStr] = None
     creditCard: Optional[_CreditCardIn] = None
     creditCardHolderInfo: Optional[_CreditCardHolderInfoIn] = None
     remoteIp: str = "127.0.0.1"
+
+class CriarClientePagadorIn(BaseModel):
+    cobrancaId: str
+    name: str
+    email: EmailStr
+    cpfCnpj: str
+    postalCode: str
+    addressNumber: str
+    phone: Optional[str] = None
 
 
 __all__ = [name for name in globals() if not name.startswith("__")]

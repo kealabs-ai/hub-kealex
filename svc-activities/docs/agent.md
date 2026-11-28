@@ -22,4 +22,4 @@ Antes de alterar este microserviço, leia [`knowledge.md`](knowledge.md) e [`SER
 - JWT: `app/infrastructure/security/jwt_provider.py`.
 - Configuração e middleware: `app/core/`.
 
-O middleware atual registra corpos de requisição e resposta das rotas de atividades no stdout. Considere esse comportamento ao lidar com dados sensíveis e não amplie seu escopo sem necessidade.
+O middleware registra apenas método, caminho e status das rotas de atividades. Não registre corpos, query strings ou mensagens de exceção que possam conter dados enviados pelo cliente.

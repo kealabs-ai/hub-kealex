@@ -3,7 +3,7 @@ from urllib.error import HTTPError as UrlHTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.api.dependencies import base_guard
+from app.api.dependencies import legal_resource_guard
 from app.api.schemas.user_schema import ConsultaDataJudIn
 from app.infrastructure.database.models.user_model import Usuario, UsuarioChavePublica
 from app.infrastructure.database.session import get_db
@@ -13,8 +13,8 @@ router = APIRouter()
 @router.post("/v1/lex/usuarios/consultas/datajud")
 def consultar_processo_datajud(
     body: ConsultaDataJudIn,
+    payload=Depends(legal_resource_guard),
     db: Session = Depends(get_db),
-    payload=Depends(base_guard),
 ):
     user_id = payload.get("sub")
     tenant_id = payload.get("tenant_id")

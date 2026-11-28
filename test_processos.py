@@ -32,24 +32,22 @@ try:
         if response.status_code == 200:
             processos = response.json()
             print(f"Processos encontrados: {len(processos)}")
-            for i, processo in enumerate(processos):
-                print(f"  {i+1}. {processo['numero']} - {processo['titulo']}")
         else:
-            print(f"Erro: {response.text}")
+            print(f"Request failed status={response.status_code}")
             
-        # Testar endpoint de usuários
-        print("\n=== TESTANDO ENDPOINT USUÁRIOS ===")
+        # Testar endpoint de usuÃƒÂ¡rios
+        print("\n=== TESTANDO ENDPOINT USUÃƒÂRIOS ===")
         response = requests.get("http://localhost:8000/v1/lex/usuarios", headers=headers)
         print(f"Status: {response.status_code}")
         
         if response.status_code == 200:
             usuarios = response.json()
-            print(f"Usuários encontrados: {len(usuarios)}")
+            print(f"UsuÃƒÂ¡rios encontrados: {len(usuarios)}")
         else:
-            print(f"Erro: {response.text}")
+            print(f"Request failed status={response.status_code}")
             
     else:
-        print(f"Erro no login: {response.text}")
+        print(f"Login failed status={response.status_code}")
 
 except Exception as e:
-    print(f"Erro: {e}")
+    print(f"Request failed type={type(e).__name__}")

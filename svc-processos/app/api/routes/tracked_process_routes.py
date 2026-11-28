@@ -16,6 +16,7 @@ from app.infrastructure.database.models.processo_model import HistoricoConsultaP
 from app.infrastructure.database.session import get_db
 
 router = APIRouter(prefix="/k1/lex/processos-acompanhados", tags=["processos-acompanhados"])
+v1_router = APIRouter(prefix="/v1/lex/processos-acompanhados", tags=["processos-acompanhados"])
 CNJ = re.compile(r"^\d{20}$")
 ALLOWED_ROLES = {"admin", "advogado", "juridico", "escritorio"}
 
@@ -65,15 +66,20 @@ def _consultar_fornecedor(numero: str, authorization: str) -> dict:
         with urlopen(request, timeout=40) as response:
             body = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
-        try:
-            error_body = json.loads(exc.read().decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            error_body = {}
-        detail = error_body.get("detail", {})
-        if isinstance(detail, dict):
-            detail = detail.get("message") or detail.get("code")
-        message = detail if isinstance(detail, str) else "N?o foi poss?vel consultar o processo na integra??o."
-        raise HTTPException(exc.code, message) from exc
+        # svc-integracoes may evolve independently; never relay upstream error text.
+        messages = {
+            401: "A sessão não foi aceita pela integração processual.",
+            403: "Acesso não permitido à integração processual.",
+            402: "A conta da integração está sem créditos para esta consulta.",
+            404: "Nenhum processo foi encontrado para o número informado.",
+            422: "O número CNJ foi recusado pela integração.",
+            429: "O limite de consultas foi atingido. Tente novamente mais tarde.",
+            503: "A integração processual está temporariamente indisponível.",
+            504: "A integração processual demorou demais para responder.",
+        }
+        status_code = exc.code if exc.code in messages else 502
+        message = messages.get(status_code, "Não foi possível consultar o processo na integração.")
+        raise HTTPException(status_code, message) from exc
     except (URLError, TimeoutError, OSError, ValueError) as exc:
         raise HTTPException(503, "A integra??o processual est? temporariamente indispon?vel.") from exc
     if not isinstance(body, dict):
@@ -216,6 +222,7 @@ def _sync(db: Session, numero: str, request: Request, payload: dict, current=Non
     return _serialize(current)
 
 
+@v1_router.get("")
 @router.get("")
 def list_processos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                    search: str | None = None, tribunal: str | None = None, fase: str | None = None,
@@ -247,11 +254,13 @@ def list_processos(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, 
     return {"items": [_serialize(row) for row in rows], "total": total, "page": page, "page_size": page_size, "filters": filters}
 
 
+@v1_router.post("/consultar")
 @router.post("/consultar")
 def consultar_processo(body: ConsultaIn, request: Request, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     return _sync(db, _normalizar_cnj(body.numero_processo), request, payload)
 
 
+@v1_router.post("/{processo_id}/atualizar")
 @router.post("/{processo_id}/atualizar")
 def atualizar_processo(processo_id: str, request: Request, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     scope_key = _scope(payload)
@@ -264,6 +273,7 @@ def atualizar_processo(processo_id: str, request: Request, db: Session = Depends
     return _sync(db, current.numero_processo, request, payload, current)
 
 
+@v1_router.get("/{processo_id}")
 @router.get("/{processo_id}")
 def get_processo(processo_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     scope_key = _scope(payload)
@@ -276,6 +286,7 @@ def get_processo(processo_id: str, db: Session = Depends(get_db), payload=Depend
     return _serialize(current)
 
 
+@v1_router.get("/{processo_id}/historico")
 @router.get("/{processo_id}/historico")
 def historico_processo(processo_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
     scope_key = _scope(payload)

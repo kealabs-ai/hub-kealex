@@ -1,12 +1,21 @@
+import asyncio
+import hashlib
 import json
 import os
+import re
+import uuid
 from pathlib import Path
 
 import httpx
 import aiofiles
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.config import STORAGE_PATH
+from app.core.config import (
+    KEALEX_CLAMD_HOST, KEALEX_CLAMD_PORT, KEALEX_CLAMD_TIMEOUT_SECONDS,
+    MAX_UPLOAD_BYTES, STORAGE_PATH,
+)
+from app.infrastructure.security.antivirus import MalwareDetectedError, ScannerUnavailableError, scan_file
 from app.domain.entities.repository_types import StatusEnum, TipoRepositorioEnum
 from app.infrastructure.database.models.repository_model import Arquivo, Repositorio
 
@@ -87,22 +96,76 @@ async def _scan_gdrive(repository: Repositorio, db: Session):
         repository.status = StatusEnum.erro
 
 
+def _safe_upload_name(filename: str | None) -> str:
+    normalized = str(filename or "").replace(chr(92), "/").rsplit("/", 1)[-1]
+    normalized = "".join("_" if ord(char) < 32 or ord(char) == 127 else char for char in normalized)
+    normalized = normalized.strip(" .")
+    if normalized in ("", ".", ".."):
+        raise HTTPException(400, "Nome de arquivo inv??lido")
+    return normalized[:255]
+
+
+def _opaque_upload_path(filename: str) -> tuple[Path, Path]:
+    root = Path(STORAGE_PATH).resolve()
+    suffix = Path(filename).suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,10}", suffix):
+        suffix = ""
+    destination = (root / f"{uuid.uuid4().hex}{suffix}").resolve()
+    if not destination.is_relative_to(root):
+        raise HTTPException(400, "Caminho de arquivo inv??lido")
+    return root, destination
+
+
 async def save_uploaded_file(repository_id: str, file, tenant_id: str, db: Session):
-    file_path = Path(STORAGE_PATH) / repository_id / file.filename
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    content = await file.read()
-    async with aiofiles.open(file_path, "wb") as output:
-        await output.write(content)
+    original_name = _safe_upload_name(file.filename)
+    storage_root, file_path = _opaque_upload_path(original_name)
+    storage_root.mkdir(parents=True, exist_ok=True)
+    size = 0
+    digest = hashlib.sha256()
+    try:
+        async with aiofiles.open(file_path, "wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "Arquivo excede o limite de upload")
+                await output.write(chunk)
+                digest.update(chunk)
+        if size == 0:
+            raise HTTPException(400, "Arquivo vazio")
+    except BaseException:
+        file_path.unlink(missing_ok=True)
+        raise
+
+    try:
+        await asyncio.to_thread(
+            scan_file, file_path, KEALEX_CLAMD_HOST, KEALEX_CLAMD_PORT, KEALEX_CLAMD_TIMEOUT_SECONDS
+        )
+    except MalwareDetectedError:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(422, "Arquivo rejeitado pela verificacao antimalware") from None
+    except ScannerUnavailableError:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(503, "Verificacao antimalware indisponivel; tente novamente mais tarde") from None
+    except BaseException:
+        file_path.unlink(missing_ok=True)
+        raise
+
     uploaded = Arquivo(
         tenant_id=tenant_id,
         repositorio_id=repository_id,
-        nome=file.filename,
-        caminho=str(file_path.relative_to(STORAGE_PATH)),
-        tamanho_bytes=len(content),
+        nome=original_name,
+        caminho=file_path.relative_to(storage_root).as_posix(),
+        tamanho_bytes=size,
+        hash_arquivo=digest.hexdigest(),
         tipo_mime=file.content_type,
         metadados=json.dumps({}),
     )
-    db.add(uploaded)
-    db.commit()
+    try:
+        db.add(uploaded)
+        db.commit()
+    except Exception:
+        db.rollback()
+        file_path.unlink(missing_ok=True)
+        raise
     db.refresh(uploaded)
     return uploaded
