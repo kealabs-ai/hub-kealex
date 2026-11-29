@@ -11,6 +11,8 @@ os.environ.setdefault("KEALEX_SECRET_KEY", "integration-test-secret")
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.infrastructure.database.session import get_db
+from app.infrastructure.security.jwt_provider import verify_token
 
 
 class UserRouteTests(unittest.TestCase):
@@ -21,6 +23,26 @@ class UserRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "service": "svc-usuarios"})
 
+    def test_datajud_denies_client_before_database_or_provider_access(self):
+        def unused_db():
+            raise AssertionError("database dependency must not run for a denied client")
+            yield
+
+        app.dependency_overrides[get_db] = unused_db
+        app.dependency_overrides[verify_token] = lambda: {
+            "role": "cliente", "sub": "client-1", "tenant_id": "tenant-1"
+        }
+        try:
+            with patch("app.main.initialize_database"):
+                with TestClient(app) as client:
+                    response = client.post("/v1/lex/usuarios/consultas/datajud", json={
+                        "tribunal": "tjsp", "numeroProcesso": "00000000000000000000"
+                    })
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["detail"], "Acesso de cliente indisponivel")
+        finally:
+            app.dependency_overrides.clear()
+
     def test_existing_user_and_public_key_routes_remain_registered(self):
         routes = {
             (route.path, method)
@@ -30,6 +52,7 @@ class UserRouteTests(unittest.TestCase):
         expected = {
             ("/health", "GET"),
             ("/v1/lex/usuarios", "GET"),
+            ("/k1/lex/usuarios", "GET"),
             ("/v1/lex/usuarios/list", "POST"),
             ("/v1/lex/usuarios/get", "POST"),
             ("/v1/lex/usuarios", "POST"),

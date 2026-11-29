@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime, timedelta
 from sqlalchemy import create_engine, event
@@ -47,7 +48,6 @@ def _init_db():
                     db.flush()
 
             db.commit()
-    except Exception as e:
-        print(f"[ERRO] Database init falhou: {type(e).__name__}: {e}")
-        import traceback; traceback.print_exc()
-        raise
+    except Exception as exc:
+        logging.error("[svc-auth] Database initialization failed type=%s", type(exc).__name__)
+        raise RuntimeError("Database initialization failed") from None

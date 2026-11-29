@@ -18,13 +18,57 @@ from app.legacy_context import (
     uuid,
     verify_token,
 )
+from app.api.schemas.schemas import CriarClientePagadorIn
 
 router = APIRouter()
+_INTERNAL_BILLING_ROLES = {"admin", "escritorio", "advogado", "juridico"}
+
+
+def _require_internal_billing_role(payload=Depends(verify_token)):
+    if payload.get("role") not in _INTERNAL_BILLING_ROLES:
+        raise HTTPException(403, "Acesso negado")
+    return payload
+
+
+@router.post("/v1/lex/cobrancas/pagador")
+@router.post("/k1/lex/cobrancas/pagador")
+def criar_cliente_pagador(body: CriarClientePagadorIn, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
+    tenant_id = payload.get("tenant_id")
+    cobranca = db.query(Cobranca).filter_by(id=body.cobrancaId, tenant_id=tenant_id).first()
+    if not cobranca:
+        raise HTTPException(404, "Cobranca nao encontrada")
+    if cobranca.status in ("pago", "cancelado"):
+        raise HTTPException(400, "Cobranca encerrada nao aceita pagador")
+    cpf_cnpj = _digits(body.cpfCnpj)
+    if len(cpf_cnpj) not in (11, 14):
+        raise HTTPException(400, "CPF/CNPJ invalido")
+    if not KEALEX_ASAAS_API_KEY:
+        raise HTTPException(500, "KEALEX_ASAAS_API_KEY nao configurada")
+
+    headers = {"accept": "application/json", "content-type": "application/json",
+               "access_token": KEALEX_ASAAS_API_KEY, "User-Agent": "HubKealex/2.0.0"}
+    try:
+        lookup = httpx.get(f"{ASAAS_BASE}/customers", params={"cpfCnpj": cpf_cnpj, "limit": 10}, headers=headers, timeout=15)
+        if lookup.status_code != 200:
+            raise HTTPException(502, "Nao foi possivel consultar o pagador no gateway")
+        customer = next((item for item in lookup.json().get("data", []) if _digits(item.get("cpfCnpj", "")) == cpf_cnpj), None)
+        if customer:
+            return {"customerId": customer["id"]}
+        created = httpx.post(f"{ASAAS_BASE}/customers", json={
+            "name": body.name.strip(), "email": str(body.email), "cpfCnpj": cpf_cnpj,
+            "postalCode": _digits(body.postalCode), "addressNumber": body.addressNumber.strip(),
+            "phone": _digits(body.phone or "") or None,
+        }, headers=headers, timeout=15)
+    except httpx.RequestError:
+        raise HTTPException(502, "Erro ao conectar com gateway de pagamento")
+    if created.status_code not in (200, 201):
+        raise HTTPException(502, "Gateway recusou o cadastro do pagador")
+    return {"customerId": created.json().get("id")}
 
 
 @router.get("/v1/lex/cobrancas")
 @router.get("/k1/lex/cobrancas")
-def list_cobrancas(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def list_cobrancas(db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     tenant_id = payload.get("tenant_id")
     cobrancas = db.query(Cobranca).filter_by(tenant_id=tenant_id).order_by(Cobranca.created_at.desc()).all()
     return [_cobranca_to_dict(c) for c in cobrancas]
@@ -32,7 +76,7 @@ def list_cobrancas(db: Session = Depends(get_db), payload=Depends(verify_token))
 
 @router.post("/v1/lex/cobrancas", status_code=201)
 @router.post("/k1/lex/cobrancas", status_code=201)
-def create_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def create_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     tenant_id = payload.get("tenant_id")
     c = Cobranca(
         id=str(uuid.uuid4()), tenant_id=tenant_id, user_id=payload["sub"],
@@ -50,7 +94,7 @@ def create_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(v
 
 @router.post("/v1/lex/cobrancas/get")
 @router.post("/k1/lex/cobrancas/get")
-def get_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def get_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     c = db.query(Cobranca).filter_by(id=body.get("id"), tenant_id=payload.get("tenant_id")).first()
     if not c: raise HTTPException(404, "Cobrança não encontrada")
     return _cobranca_to_dict(c)
@@ -58,7 +102,7 @@ def get_cobranca(body: dict, db: Session = Depends(get_db), payload=Depends(veri
 
 @router.post("/v1/lex/cobrancas/proxima-fase")
 @router.post("/k1/lex/cobrancas/proxima-fase")
-def cobranca_proxima_fase(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def cobranca_proxima_fase(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     c = db.query(Cobranca).filter_by(id=body.get("id"), tenant_id=payload.get("tenant_id")).first()
     if not c: raise HTTPException(404, "Cobrança não encontrada")
     if c.status in ("pago", "cancelado"): raise HTTPException(400, f"Status {c.status} não permite avançar fase")
@@ -75,7 +119,7 @@ def cobranca_proxima_fase(body: dict, db: Session = Depends(get_db), payload=Dep
 
 @router.post("/v1/lex/cobrancas/marcar-pago")
 @router.post("/k1/lex/cobrancas/marcar-pago")
-def cobranca_marcar_pago(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def cobranca_marcar_pago(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     c = db.query(Cobranca).filter_by(id=body.get("id"), tenant_id=payload.get("tenant_id")).first()
     if not c: raise HTTPException(404, "Cobrança não encontrada")
     if c.status == "cancelado": raise HTTPException(400, "Cobrança cancelada não pode ser paga")
@@ -89,7 +133,7 @@ def cobranca_marcar_pago(body: dict, db: Session = Depends(get_db), payload=Depe
 
 @router.post("/v1/lex/cobrancas/cancelar")
 @router.post("/k1/lex/cobrancas/cancelar")
-def cobranca_cancelar(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def cobranca_cancelar(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     c = db.query(Cobranca).filter_by(id=body.get("id"), tenant_id=payload.get("tenant_id")).first()
     if not c: raise HTTPException(404, "Cobrança não encontrada")
     if c.status == "pago": raise HTTPException(400, "Cobrança paga não pode ser cancelada")
@@ -104,7 +148,7 @@ def cobranca_cancelar(body: dict, db: Session = Depends(get_db), payload=Depends
 
 @router.post("/v1/lex/cobrancas/timeline")
 @router.post("/k1/lex/cobrancas/timeline")
-def cobranca_timeline(body: dict, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def cobranca_timeline(body: dict, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     c = db.query(Cobranca).filter_by(id=body.get("id"), tenant_id=payload.get("tenant_id")).first()
     if not c: raise HTTPException(404, "Cobrança não encontrada")
     historico = db.query(HistoricoCobranca).filter_by(cobranca_id=c.id).order_by(HistoricoCobranca.created_at).all()
@@ -139,13 +183,11 @@ def cobranca_timeline(body: dict, db: Session = Depends(get_db), payload=Depends
 
 @router.post("/v1/lex/cobrancas/pagamento")
 @router.post("/k1/lex/cobrancas/pagamento")
-def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=Depends(_require_internal_billing_role)):
     if body.billingType not in ("CREDIT_CARD", "PIX"):
         raise HTTPException(400, "billingType invalido. Use 'CREDIT_CARD' ou 'PIX'")
-    if body.billingType == "CREDIT_CARD" and not body.creditCardToken and not body.creditCard:
-        raise HTTPException(400, "Informe creditCardToken ou creditCard para pagamento com cartao")
-    if body.billingType == "CREDIT_CARD" and body.creditCard and not body.creditCardHolderInfo:
-        raise HTTPException(400, "creditCardHolderInfo e obrigatorio quando creditCard e informado")
+    if body.creditCardToken or body.creditCard or body.creditCardHolderInfo:
+        raise HTTPException(400, "Dados de cartao nao sao aceitos. Use checkout hospedado pelo Asaas.")
     if not KEALEX_ASAAS_API_KEY:
         raise HTTPException(500, "KEALEX_ASAAS_API_KEY nao configurada")
 
@@ -165,18 +207,6 @@ def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=De
         "description": body.description or f"Cobranca {c.id}",
         "externalReference": c.id,
     }
-    if body.billingType == "CREDIT_CARD":
-        if body.creditCardToken:
-            payload_asaas["creditCardToken"] = body.creditCardToken
-        else:
-            payload_asaas["creditCard"] = body.creditCard.model_dump()
-            payload_asaas["creditCardHolderInfo"] = {
-                **body.creditCardHolderInfo.model_dump(exclude_none=True),
-                "cpfCnpj": _digits(body.creditCardHolderInfo.cpfCnpj),
-                "phone": _digits(body.creditCardHolderInfo.phone),
-                "mobilePhone": _digits(body.creditCardHolderInfo.mobilePhone),
-            }
-            payload_asaas["remoteIp"] = body.remoteIp
 
     try:
         resp = httpx.post(
@@ -187,10 +217,10 @@ def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=De
             timeout=15,
         )
     except httpx.RequestError as e:
-        raise HTTPException(502, f"Erro ao conectar com gateway de pagamento: {str(e)}")
+        raise HTTPException(502, "Erro ao conectar com gateway de pagamento")
 
     if resp.status_code not in (200, 201):
-        raise HTTPException(502, f"Asaas recusou: {resp.json().get('errors', resp.text)}")
+        raise HTTPException(502, "Gateway de pagamento recusou a transacao")
 
     asaas_data = resp.json()
     status_ant = c.status

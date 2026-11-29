@@ -1,138 +1,25 @@
-# Migração - Suporte Multi-Provider IA
+# Migration notes
 
-## Objetivo
-Adicionar suporte para múltiplos providers de IA (Cerebras e Groq) no sistema Kealex.
+## Safety boundary
 
-## Alterações no Banco de Dados
+These notes are not authorization to change a shared or production database. Never run a SQL migration or deployment from this document against a shared, staging-with-real-data, or production environment.
 
-### 1. Executar Migração SQL
-```bash
-mysql -u u549746795_kealex -p u549746795_kealex < migrations/add_provider_to_cfg_ia.sql
+The legacy AI-provider migration is retained as a historical artifact: `add_provider_to_cfg_ia.sql`. Its former direct `mysql` command named an application database, and its rollback dropped a column without preserving data. Those instructions have been removed. Do not replay the migration or use the destructive rollback based on the historical notes.
+
+## Kealex 2.0 migration workflow
+
+For the document metadata migration, follow [`../docs/kealex-2.0/MIGRATION_PLAN.md`](../docs/kealex-2.0/MIGRATION_PLAN.md). That plan describes an isolated MySQL rehearsal and recovery evidence; the rehearsal has not been performed.
+
+`run_sql_file.py` now refuses application `.env` fallback and accepts only a SQL file under this directory, a dedicated `KEALEX_ISOLATED_MIGRATION_DATABASE_URL`, an explicit `--confirm-isolated` flag, loopback MySQL, and a schema named for test/rehearsal/isolation. It also refuses to target the same database as `KEALEX_DATABASE_URL` when that variable is present. This guard is a local safety fence, not a substitute for reviewing the host, schema, snapshot and migration contents.
+
+Example shape only; do not put credentials in shell history or commit them:
+
+```powershell
+# Populate this variable from a protected local secret source before running.
+.\.venv312\Scripts\python.exe run_sql_file.py migrations/create_kealex_file_metadata.sql --confirm-isolated
+Remove-Item Env:\KEALEX_ISOLATED_MIGRATION_DATABASE_URL
 ```
 
-Ou execute manualmente:
-```sql
-ALTER TABLE cfg_ia 
-ADD COLUMN provider VARCHAR(50) DEFAULT 'cerebras' AFTER escritorio_id;
+Do not execute that example until the disposable MySQL instance, synthetic data, temporary storage, pre-change snapshot and explicit test target have been verified. No migration is applied by this documentation change.
 
-UPDATE cfg_ia 
-SET provider = 'cerebras' 
-WHERE provider IS NULL;
-```
-
-## Alterações no Backend
-
-### 1. Reiniciar Serviço de Configurações
-```bash
-cd svc-configuracoes
-docker-compose restart svc-configuracoes
-```
-
-Ou se estiver rodando localmente:
-```bash
-cd svc-configuracoes
-python main.py
-```
-
-## Alterações no Frontend
-
-### 1. Instalar Dependências (se necessário)
-```bash
-cd ViewKealex
-npm install
-```
-
-### 2. Reiniciar Servidor de Desenvolvimento
-```bash
-npm run dev
-```
-
-## Verificação
-
-### 1. Testar Endpoint de Configuração IA
-```bash
-curl -X GET http://localhost:8000/configuracoes/ia \
-  -H "Authorization: Bearer SEU_TOKEN_ADMIN"
-```
-
-Resposta esperada:
-```json
-{
-  "tenant_id": "...",
-  "provider": "cerebras",
-  "api_key": null,
-  "modelo": "llama-3.3-70b",
-  "max_tokens": 8192,
-  "system_prompt": null,
-  "updated_at": "2025-01-XX..."
-}
-```
-
-### 2. Testar Salvamento
-```bash
-curl -X POST http://localhost:8000/configuracoes/ia \
-  -H "Authorization: Bearer SEU_TOKEN_ADMIN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "provider": "groq",
-    "api_key": "gsk-...",
-    "modelo": "llama-3.3-70b-versatile",
-    "max_tokens": 8192
-  }'
-```
-
-### 3. Testar Interface Admin
-1. Faça login como Admin
-2. Acesse **Configurações → Agentes IA**
-3. Selecione um provider (Cerebras ou Groq)
-4. Insira uma API Key
-5. Clique em **Salvar Configuração**
-6. Verifique a mensagem "Salvo com sucesso"
-7. Confirme que permaneceu na mesma aba
-
-### 4. Testar Chat IA
-1. Acesse **Kealex AI** no menu
-2. Faça uma pergunta
-3. Verifique se a resposta é gerada corretamente
-
-## Rollback
-
-Se necessário reverter as alterações:
-
-### 1. Banco de Dados
-```sql
-ALTER TABLE cfg_ia DROP COLUMN provider;
-```
-
-### 2. Backend
-Reverta o arquivo `svc-configuracoes/main.py` para a versão anterior
-
-### 3. Frontend
-```bash
-cd ViewKealex
-git checkout HEAD~1 src/pages/AdminPage.tsx
-git checkout HEAD~1 src/api/ai.ts
-```
-
-## Troubleshooting
-
-### Erro: "Column 'provider' doesn't exist"
-Execute a migração SQL novamente
-
-### Erro: "API key inválida"
-Verifique se o prefixo está correto:
-- Cerebras: `csk-...`
-- Groq: `gsk-...`
-
-### Erro: "Provider inválido"
-Use apenas `cerebras` ou `groq`
-
-### Configuração não salva
-1. Verifique o console do navegador (F12)
-2. Verifique os logs do backend
-3. Confirme que o token JWT é válido
-4. Confirme que o usuário é Admin
-
-## Suporte
-
-Para problemas, contate: suporte@kealex.com.br
+The document metadata retry uniqueness follow-up is `20261127_document_file_idempotency.sql`. If preflight shows the legacy `documentos.uploadado_por_id` column is absent, first use the conditional variant `20261127_document_uploader_scope.sql`. See preflight, rehearsal and rollback notes in `docs/kealex-2.0/MIGRATION_PLAN.md`. Neither migration has been applied.

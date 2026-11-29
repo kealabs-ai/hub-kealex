@@ -64,3 +64,19 @@ docker build -t svc-documentos:teste .
 ```
 
 Antes de atualizar um banco existente, aplique `migrations/add_google_drive_analysis.sql` uma vez. Para gerar uma chave Fernet dedicada, use `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` e configure o resultado como segredo do ambiente.
+
+## Document metadata authorization
+
+Document metadata reads, updates and deletes are scoped by both the signed tenant and `uploadado_por_id`, matching the owner-only byte storage policy. Creation is limited to staff roles and validates that the process belongs to the token tenant; lawyer tokens must also own the process. Client-role creation is denied until the user-to-client association is defined. Route paths and response fields are unchanged.
+
+- The CRUD router preserves the `/v1/lex/documentos` contract and also registers `/k1/lex/documentos` compatibility aliases. Both paths execute the same authorization and persistence handlers.
+
+## Antimalware before analysis upload
+
+PDF, DOC, DOCX, TXT and Markdown conversation uploads are staged temporarily and scanned with the private ClamAV daemon before extraction or Google Drive upload. A malware verdict returns HTTP 422; an unset or unavailable scanner returns HTTP 503. Temporary bytes are removed on every result. Configure `KEALEX_CLAMD_HOST`, `KEALEX_CLAMD_PORT` (default `3310`) and `KEALEX_CLAMD_TIMEOUT_SECONDS` (default `120`); an empty host deliberately blocks uploads. Protocol and route tests use a local mock and do not validate a real daemon or signature freshness. Route regression also verifies that another user in the same tenant and the same user under another tenant receive 404 before scanner or Drive access when uploading to an unauthorized conversation.
+
+### Link replay audit parity - 2026-11-27
+Both `svc-documentos` and the central fallback now record `link_replay` when an idempotent repeat returns the already linked document, including after recovering a concurrent unique-constraint winner. SQLite scope/central regressions passed 18/18 and 13/13 respectively. No schema change, shared DB access, migration or deployment occurred.
+
+## Authoritative file size for document metadata - 2026-11-27
+Both the canonical `svc-documentos` writer and central compatibility fallback now derive `documentos.tamanho_bytes` from `kealex_stored_files.size_bytes` after validating file owner, tenant, process and active state. Client-supplied size remains accepted for HTTP compatibility but is not persisted as authoritative metadata. Regression tests deliberately submit a mismatched value; central tests passed 13/13, canonical scope tests 18/18, and the cross-service vertical upload/retry/link/list/download flow passed 1/1. No schema change, shared DB access, migration or deploy occurred. The update depends on the existing file-metadata schema and remains behind isolated MySQL/profile gates.

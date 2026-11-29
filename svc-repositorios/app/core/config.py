@@ -37,3 +37,12 @@ if not KEALEX_SECRET_KEY:
 
 ALGORITHM = "HS256"
 STORAGE_PATH = os.getenv("STORAGE_PATH", "/tmp/repositorios")
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
+if MAX_UPLOAD_BYTES < 1:
+    raise RuntimeError("MAX_UPLOAD_BYTES precisa ser maior que zero")
+
+KEALEX_CLAMD_HOST = os.getenv("KEALEX_CLAMD_HOST", "").strip()
+KEALEX_CLAMD_PORT = int(os.getenv("KEALEX_CLAMD_PORT", "3310"))
+KEALEX_CLAMD_TIMEOUT_SECONDS = float(os.getenv("KEALEX_CLAMD_TIMEOUT_SECONDS", "120"))
+if not 1 <= KEALEX_CLAMD_PORT <= 65535 or KEALEX_CLAMD_TIMEOUT_SECONDS <= 0:
+    raise RuntimeError("Configuracao ClamAV invalida")

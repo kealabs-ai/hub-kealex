@@ -16,7 +16,7 @@ def initialize_database():
     try:
         Base.metadata.create_all(engine)
     except Exception as exc:
-        print(f"[ERRO] Database init falhou: {type(exc).__name__}: {exc}")
+        print(f"[ERRO] Database init falhou: {type(exc).__name__}")
 
 
 @app.on_event("startup")

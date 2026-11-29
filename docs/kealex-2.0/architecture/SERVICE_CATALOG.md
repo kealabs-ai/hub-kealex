@@ -1,0 +1,38 @@
+# Service catalog (initial)
+
+Compose declarations inspected 2026-11-25; runtime health and replica state were not queried. Catalog refreshed 2026-11-26 for R1 code changes.
+
+| Service | Observed responsibility / notes |
+|---|---|
+| hubkealex | Central API and legacy domain use cases; broad fallback |
+| kealex-svc-auth | Authentication; confirm token/route ownership |
+| kealex-svc-usuarios | User identity/profile |
+| kealex-svc-escritorios | Office/tenant administration; semantics to confirm |
+| kealex-svc-clientes | Client CRUD/search; canonical existing registry |
+| svc-processos | Canonical owner for process CRUD, phases, process-client/party links and tracked-process snapshots/history. Hostinger and production route to it; base Compose omits it and retains central K1 compatibility handlers. Process V1 aliases are registered in the service. Shared tables remain modeled/written by the central API. |
+| svc-financeiro | Canonical owner for honoraria lifecycle and dashboard. Hostinger/production route both API prefixes here; base Compose keeps central compatibility handlers. The central API still declares writers for the shared `honorarios` table. |
+| svc-prazos | Canonical owner for legal deadline lifecycle and due-window queries. Hostinger/production route both API prefixes here; base Compose keeps central compatibility handlers. The central API still declares writers for the shared `prazos` table. |
+| svc-activities | Activities; middleware omits request/response bodies and startup errors log type only |
+| svc-cobrancas | Canonical owner for billing and legal-charge payments; protect payment data; central billing handlers remain compatibility fallback |
+| kealex-svc-configuracoes | Settings and AI policy/configuration |
+| svc-documentos | Direct-service owner for document metadata CRUD, analysis and Google Drive; shares the `documentos` table. Hostinger Nginx and the inspected Traefik profiles now explicitly route both CRUD prefixes to `svc-documentos`; the central handlers remain compatibility fallbacks. Effective gateway owner is still profile-dependent until runtime verification. |
+| svc-arquivos | Private bytes, tenant/user scoped upload/list/download/delete, metadata/hash and audit; SQL migration still unapplied |
+| svc-repositorios | Legacy repository/CDN/Drive index and local upload API; not found in inspected frontend calls, Compose service declarations or Nginx upstreams; ownership/reachability unresolved. Its upload endpoint is distinct from canonical svc-arquivos and now has fail-closed ClamAV validation in source; scanner/runtime and reachability are not verified. |
+| svc-integracoes | External integrations; mock paid providers in tests |
+| kealex-svc-auth-worker | Worker role; exact queue responsibility to verify |
+| rabbitmq | Message broker |
+
+Multiple deployment variants exist. docker-compose.prod.yml declares svc-processos, svc-financeiro and svc-prazos (plus files, auth, clients, billing and gateway); docker-compose.hostinger.yml and docker-compose.nginx.yml have different service sets. Compose declarations do not prove a profile is deployed. svc-repositorios ownership remains unresolved. See architecture/API_CONTRACTS.md for route/upstream mapping and conflicts.
+
+Canonical owner is a design designation, not proof of a single writer: the central API continues to register compatibility handlers against several service-owned shared tables. See [`OWNERSHIP_MATRIX.md`](OWNERSHIP_MATRIX.md) for the observed duplicate-writer map and remaining R0 decisions.
+
+## Hostinger profile follow-up (static, 2026-11-27)
+`api-gateway/nginx.conf` routes both `/v1` and `/k1` client paths to `svc-clientes`; Hostinger Compose now declares that service. It also declares `svc-arquivos` with the existing `kealex-uploads` named volume, satisfying the configured `/v1/lex/arquivos` Nginx upstream. Nginx upstream/dependency contract test and Compose static parsing pass. The client qualification and file metadata migrations remain unapplied; `svc-clientes` calls `Base.metadata.create_all` at startup, so migration/schema ordering and side effects need isolated review before deployment. This profile is not cleared for deployment.
+
+
+## R0 ownership matrix
+See [`OWNERSHIP_MATRIX.md`](OWNERSHIP_MATRIX.md) for the frontend route, service, shared-table and gateway-profile mapping, including duplicate central compatibility writers and unresolved gates.
+
+
+## Legacy repository-service reachability (static, 2026-11-27)
+The route inventory contains `/k1/lex/repositorios*` in `svc-repositorios`, but static searches found no frontend call, no matching route in the central fallback, no `svc-repositorios` service declaration in the inspected Compose files, and no Nginx upstream/location. This does not prove the service is unreachable in an external profile. Do not add gateway routing or retire the endpoints until the active profile and owner are confirmed. Its local upload is separately hardened for path, size and hash, but ClamAV is now fail-closed in source; daemon provisioning and runtime reachability remain unverified.

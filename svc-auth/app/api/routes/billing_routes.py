@@ -1,14 +1,16 @@
-﻿from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import os, hmac, uuid, httpx
+from urllib.parse import quote
 from jose import jwt
 from app.core.config import KEALEX_SECRET_KEY, ALGORITHM, TRIAL_DAYS
 from app.infrastructure.database.models.auth_models import Usuario, Tenant, Escritorio, AsaasWebhookEvent
 from app.infrastructure.database.session import get_db
-from app.infrastructure.security.jwt_provider import verify_token
+from app.infrastructure.security.jwt_provider import verify_checkout_token, verify_token
 from app.application.use_cases.grant_subscription_period import grant_subscription_period
-from app.api.schemas.billing_schema import CreditCardIn, HolderInfoIn, AssinarIn, AssinarOut, AssinarPixIn, AssinarPixOut
+from app.application.use_cases.asaas_checkout import build_asaas_checkout_payload
+from app.api.schemas.billing_schema import HolderInfoIn, AssinarIn, AssinarOut, AssinarPixIn, AssinarPixOut
 from app.core.normalization import digits
 
 router = APIRouter()
@@ -24,65 +26,14 @@ PLANOS = {
 }
 
 
-def _build_asaas_card_payload(body: AssinarIn) -> dict:
-    """Normaliza os dados de cartÃ£o e titular aceitos pelo Asaas."""
-    holder = body.holderInfo
-    card_number = digits(body.creditCard.number) or ""
-    # O Sandbox do Asaas disponibiliza cartÃµes de teste que podem nÃ£o passar
-    # na validaÃ§Ã£o Luhn (ex.: 4444 4444 4444 4444). A validaÃ§Ã£o final deve
-    # ser feita pelo Asaas; aqui sÃ³ rejeitamos comprimentos impossÃ­veis.
-    if not 13 <= len(card_number) <= 19:
-        raise HTTPException(400, "NÃºmero do cartÃ£o invÃ¡lido. Confira os dÃ­gitos informados.")
-
-    mobile_phone = digits(holder.mobilePhone)
-    holder_info = {
-        "name": holder.name,
-        "email": holder.email,
-        "cpfCnpj": digits(holder.cpfCnpj),
-        "postalCode": digits(holder.postalCode),
-        "addressNumber": holder.addressNumber,
-        "addressComplement": holder.addressComplement,
-        "phone": digits(holder.phone) or mobile_phone,
-        # mobilePhone Ã© aceito pelo endpoint de assinatura do Asaas.
-        "mobilePhone": mobile_phone,
-    }
-
-    return {
-        "creditCard": {
-            "holderName": body.creditCard.holderName,
-            "number": card_number,
-            "expiryMonth": body.creditCard.expiryMonth,
-            "expiryYear": body.creditCard.expiryYear,
-            "ccv": body.creditCard.ccv,
-        },
-        "creditCardHolderInfo": {
-            key: value for key, value in holder_info.items()
-            if value not in (None, "")
-        },
-        "remoteIp": body.remoteIp,
-    }
-
-def _build_asaas_subscription_payload(body: AssinarIn, plan_cfg: dict, next_due: str,
-                                      value: float, cycle: str) -> dict:
-    """Converte o payload interno para o formato de POST /v3/subscriptions."""
-    return {
-        "customer": body.asaasCustomerId,
-        "billingType": "CREDIT_CARD",
-        "value": value,
-        "nextDueDate": next_due,
-        "cycle": cycle,
-        "description": plan_cfg["description"],
-        **_build_asaas_card_payload(body),
-    }
-
 @router.post("/k1/lex/auth/assinar", response_model=AssinarOut)
-def assinar(body: AssinarIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    plano_cfg = PLANOS.get(body.plano)
-    if not plano_cfg:
+def assinar(body: AssinarIn, db: Session = Depends(get_db), payload=Depends(verify_checkout_token)):
+    """Creates an Asaas-hosted recurring checkout; Kealex never receives card data."""
+    plan = PLANOS.get(body.plano)
+    if not plan:
         raise HTTPException(400, f"Plano invalido: {body.plano}. Use: {list(PLANOS.keys())}")
-
     tenant_id = payload.get("tenant_id")
-    tenant = db.query(Tenant).filter_by(id=tenant_id).first()
+    tenant = db.query(Tenant).filter_by(id=tenant_id).with_for_update().first()
     if not tenant:
         raise HTTPException(404, "Tenant nao encontrado")
     user = db.query(Usuario).filter_by(id=payload.get("sub"), tenant_id=tenant_id).first()
@@ -93,206 +44,74 @@ def assinar(body: AssinarIn, db: Session = Depends(get_db), payload=Depends(veri
     periodicidade = body.periodicidade or "mensal"
     if periodicidade not in ("mensal", "trimestral"):
         raise HTTPException(400, "Periodicidade invalida. Use mensal ou trimestral.")
-    if tenant.asaas_subscription_id and tenant.subscription_status == "active":
-        raise HTTPException(409, "Ja existe uma assinatura vinculada a esta conta")
-
-    meses = 3 if periodicidade == "trimestral" else 1
-    desconto = plano_cfg["value"] * meses * 0.05 if periodicidade == "trimestral" else 0.0
-    valor_total = round(plano_cfg["value"] * meses - desconto, 2)
-    cycle = "QUARTERLY" if periodicidade == "trimestral" else "MONTHLY"
-
-    # No checkout, a primeira cobranÃ§a deve ser tentada imediatamente pelo Asaas.
-    # Para assinaturas com cartÃ£o, nextDueDate igual Ã  data atual solicita o
-    # processamento da primeira cobranÃ§a no momento da criaÃ§Ã£o.
-    now = datetime.utcnow()
-    next_due = now.strftime("%Y-%m-%d")
-
-    headers = {
-        "access_token": KEALEX_ASAAS_API_KEY,
-        "Content-Type": "application/json",
-        "User-Agent": "Kealex/1.0.0",
-    }
-
-    # Se jÃ¡ existe uma assinatura pendente, substitui-a antes de criar outra.
-    # A remoÃ§Ã£o pelo Asaas tambÃ©m remove cobranÃ§as pendentes e vencidas ligadas a ela.
-    if tenant.asaas_subscription_id and tenant.subscription_status == "pending":
-        previous_subscription_id = tenant.asaas_subscription_id
+    if tenant.subscription_status == "active":
+        raise HTTPException(409, "Ja existe uma assinatura ativa vinculada a esta conta")
+    if tenant.subscription_status in ("past_due", "pending") and tenant.asaas_subscription_id:
+        if body.plano != tenant.subscription_plan or not tenant.asaas_subscription_id:
+            raise HTTPException(409, "Selecione o plano atual para regularizar a assinatura")
         try:
-            payments_resp = httpx.get(
-                f"{ASAAS_BASE}/payments",
-                params={"subscription": previous_subscription_id, "limit": 100},
-                headers=headers,
-                timeout=15,
+            overdue_response = httpx.get(
+                f"{ASAAS_BASE}/payments", params={"subscription": tenant.asaas_subscription_id, "limit": 100},
+                headers={"access_token": KEALEX_ASAAS_API_KEY, "User-Agent": "Kealex/2.0.0"}, timeout=15,
             )
-            if payments_resp.status_code != 200:
-                raise HTTPException(502, "Nao foi possivel verificar a assinatura pendente no Asaas.")
+        except httpx.RequestError:
+            raise HTTPException(502, "Nao foi possivel consultar a cobranca pendente no Asaas")
+        if overdue_response.status_code != 200:
+            raise HTTPException(502, "Nao foi possivel consultar a cobranca pendente no Asaas")
+        payments = [p for p in overdue_response.json().get("data", []) if p.get("status") in ("PENDING", "OVERDUE")]
+        payments.sort(key=lambda item: item.get("dueDate", ""), reverse=True)
+        payment = payments[0] if payments else {}
+        if not payment.get("invoiceUrl"):
+            raise HTTPException(422, "Nao encontramos um checkout hospedado para a cobranca pendente")
+        plan = PLANOS.get(tenant.subscription_plan, PLANOS[body.plano])
+        return AssinarOut(
+            subscriptionId=tenant.asaas_subscription_id, checkoutUrl=payment["invoiceUrl"],
+            plano=tenant.subscription_plan, periodicidade=periodicidade, status="PENDING",
+            nextDueDate=payment.get("dueDate") or tenant.next_due_date or datetime.utcnow().strftime("%Y-%m-%d"),
+            value=float(payment.get("value") or plan["value"]), valorMensal=plan["value"], desconto=0.0,
+        )
+    desired_cycle = "QUARTERLY" if periodicidade == "trimestral" else "MONTHLY"
+    if tenant.asaas_checkout_id and (
+        tenant.subscription_plan != body.plano or tenant.subscription_cycle != desired_cycle
+    ):
+        raise HTTPException(409, "Ja existe checkout pendente para outro plano ou periodicidade")
 
-            payments = payments_resp.json().get("data", [])
-            if any((payment.get("status") or "").upper() in {"CONFIRMED", "RECEIVED"} for payment in payments):
-                tenant.subscription_status = "active"
-                tenant.plano = tenant.subscription_plan or tenant.plano
-                tenant.ativo = True
-                tenant.updated_at = datetime.utcnow()
-                db.query(Usuario).filter_by(tenant_id=tenant.id).update({"ativo": True})
-                db.commit()
-                raise HTTPException(409, "A assinatura anterior ja possui pagamento confirmado.")
-
-            remove_resp = httpx.delete(
-                f"{ASAAS_BASE}/subscriptions/{previous_subscription_id}",
-                headers=headers,
-                timeout=60,
-            )
-            if remove_resp.status_code not in (200, 204, 404):
-                detail = remove_resp.json().get("errors", remove_resp.text)
-                raise HTTPException(502, f"Nao foi possivel substituir a assinatura pendente: {detail}")
-            logging.info(
-                "[ASSINAR] Assinatura pendente removida para substituicao tenant=%s subscription=%s",
-                tenant.id,
-                previous_subscription_id,
-            )
-        except httpx.TimeoutException:
-            raise HTTPException(504, "Timeout ao substituir a assinatura pendente no Asaas.")
-
-    # Retry the existing overdue invoice instead of creating a second subscription.
-    if tenant.subscription_status == "past_due" and tenant.asaas_subscription_id:
-        if body.plano != tenant.subscription_plan:
-            raise HTTPException(409, "Para regularizar a cobranÃ§a, selecione o plano atual da conta.")
+    app_url = os.getenv("KEALEX_PUBLIC_APP_URL", "").rstrip("/")
+    if not app_url.startswith("https://"):
+        raise HTTPException(503, "KEALEX_PUBLIC_APP_URL HTTPS precisa estar configurada para o checkout")
+    checkout_id = tenant.asaas_checkout_id
+    if not checkout_id:
+        today = datetime.utcnow().strftime("%Y-%m-%d")
+        checkout_payload = build_asaas_checkout_payload(tenant.id, body.asaasCustomerId, periodicidade, plan, app_url, today)
         try:
-            payments_response = httpx.get(
-                f"{ASAAS_BASE}/payments",
-                params={"subscription": tenant.asaas_subscription_id, "limit": 100},
-                headers=headers,
-                timeout=15,
+            response = httpx.post(
+                f"{ASAAS_BASE}/checkouts", json=checkout_payload,
+                headers={"access_token": KEALEX_ASAAS_API_KEY, "Content-Type": "application/json", "User-Agent": "Kealex/2.0.0"},
+                timeout=30,
             )
-            if payments_response.status_code != 200:
-                raise HTTPException(502, "Nao foi possivel consultar a cobranca vencida no Asaas.")
-            overdue_payments = [
-                payment for payment in payments_response.json().get("data", [])
-                if payment.get("status") == "OVERDUE"
-            ]
-            if not overdue_payments:
-                raise HTTPException(409, "Nao encontramos uma cobranca vencida para regularizar no Asaas.")
-            overdue_payments.sort(key=lambda payment: payment.get("dueDate", ""), reverse=True)
-            payment = overdue_payments[0]
-            payment_resp = httpx.post(
-                f"{ASAAS_BASE}/payments/{payment['id']}/payWithCreditCard",
-                json=_build_asaas_card_payload(body),
-                headers=headers,
-                timeout=60,
-            )
-            if payment_resp.status_code != 200:
-                detail = payment_resp.json().get("errors", payment_resp.text)
-                raise HTTPException(422, f"Asaas recusou a regularizacao: {detail}")
-            payment_data = payment_resp.json()
-        except httpx.TimeoutException:
-            raise HTTPException(504, "Timeout ao regularizar a cobranca no Asaas.")
-
-        payment_status = (payment_data.get("status") or "").upper()
-        if payment_status in ("CONFIRMED", "RECEIVED"):
-            tenant.subscription_cycle = tenant.subscription_cycle or cycle
-            grant_subscription_period(tenant, payment_data.get("id"), body.plano)
-            db.query(Usuario).filter_by(tenant_id=tenant.id).update({"ativo": True})
-        elif payment_status in ("PENDING", "AWAITING_RISK_ANALYSIS"):
-            tenant.subscription_status = "pending"
-        tenant.next_due_date = payment_data.get("dueDate") or tenant.next_due_date
+        except httpx.RequestError as exc:
+            raise HTTPException(502, f"Erro de conexao com checkout Asaas ({type(exc).__name__})")
+        if response.status_code not in (200, 201):
+            raise HTTPException(502, "Asaas nao conseguiu criar o checkout recorrente")
+        checkout_id = response.json().get("id")
+        if not checkout_id:
+            raise HTTPException(502, "Asaas criou checkout sem identificador")
+        tenant.asaas_checkout_id = checkout_id
+        tenant.subscription_plan = body.plano
+        tenant.subscription_cycle = desired_cycle
+        tenant.subscription_status = "pending"
         tenant.updated_at = datetime.utcnow()
         db.commit()
-        return AssinarOut(
-            subscriptionId=tenant.asaas_subscription_id,
-            plano=tenant.subscription_plan or body.plano,
-            periodicidade=periodicidade,
-            status=payment_status or "PENDING",
-            nextDueDate=tenant.next_due_date or next_due,
-            value=float(payment_data.get("value") or valor_total),
-            valorMensal=plano_cfg["value"],
-            desconto=desconto,
-        )
 
-    # Create the recurring subscription first so every payment, including an
-    # asynchronous card confirmation, is associated with the webhook's subscription ID.
-    try:
-        sub_resp = httpx.post(
-            f"{ASAAS_BASE}/subscriptions",
-            json=_build_asaas_subscription_payload(body, plano_cfg, next_due, valor_total, cycle),
-            headers=headers,
-            timeout=60,
-        )
-        if sub_resp.status_code not in (200, 201):
-            detail = sub_resp.json().get("errors", sub_resp.text)
-            raise HTTPException(422, f"Asaas recusou a assinatura: {detail}")
-        subscription = sub_resp.json()
-    except httpx.TimeoutException:
-        raise HTTPException(504, "Timeout ao criar assinatura no Asaas.")
-
-    subscription_id = subscription.get("id")
-    if not subscription_id:
-        raise HTTPException(502, "Asaas criou uma resposta sem identificador de assinatura.")
-
-    # Persiste o ID antes de consultar a cobranÃ§a para que um webhook imediato
-    # jÃ¡ encontre a assinatura vinculada ao tenant.
-    tenant.asaas_subscription_id = subscription_id
-    tenant.subscription_plan = body.plano
-    tenant.subscription_cycle = cycle
-    tenant.subscription_status = "pending"
-    tenant.next_due_date = subscription.get("nextDueDate") or next_due
-    tenant.updated_at = datetime.utcnow()
-    db.commit()
-
-    # A resposta de /subscriptions representa a recorrÃªncia, nÃ£o o pagamento.
-    # Busca a primeira cobranÃ§a para retornar ao front o resultado conhecido.
-    payment_status = "PENDING"
-    payment_value = valor_total
-    payment_due_date = tenant.next_due_date
-    try:
-        payments_resp = httpx.get(
-            f"{ASAAS_BASE}/payments",
-            params={"subscription": subscription_id, "limit": 100},
-            headers=headers,
-            timeout=15,
-        )
-        if payments_resp.status_code == 200:
-            payments = payments_resp.json().get("data", [])
-            if payments:
-                payments.sort(key=lambda payment: payment.get("dueDate", ""), reverse=True)
-                payment = payments[0]
-                payment_status = (payment.get("status") or "PENDING").upper()
-                payment_value = float(payment.get("value") or valor_total)
-                payment_due_date = payment.get("dueDate") or payment_due_date
-                if payment_status in ("CONFIRMED", "RECEIVED"):
-                    grant_subscription_period(tenant, payment.get("id"), body.plano)
-                    db.query(Usuario).filter_by(tenant_id=tenant.id).update({"ativo": True})
-                elif payment_status == "OVERDUE":
-                    tenant.subscription_status = "past_due"
-                    tenant.ativo = False
-                tenant.next_due_date = payment_due_date
-                tenant.updated_at = datetime.utcnow()
-                db.commit()
-        else:
-            logging.warning(
-                "[ASSINAR] Asaas criou subscription=%s, mas consulta inicial da cobranÃ§a retornou HTTP %s",
-                subscription_id,
-                payments_resp.status_code,
-            )
-    except (httpx.TimeoutException, ValueError) as exc:
-        # A assinatura jÃ¡ foi criada; nÃ£o repetir nem falhar a contrataÃ§Ã£o por
-        # uma consulta de status. O webhook atualizarÃ¡ o estado posteriormente.
-        logging.warning(
-            "[ASSINAR] Asaas criou subscription=%s, mas nÃ£o foi possÃ­vel consultar o pagamento: %s",
-            subscription_id,
-            type(exc).__name__,
-        )
-
+    months = 3 if periodicidade == "trimestral" else 1
+    discount = plan["value"] * months * 0.05 if periodicidade == "trimestral" else 0.0
+    value = round(plan["value"] * months - discount, 2)
     return AssinarOut(
-        subscriptionId=subscription_id,
-        plano=body.plano,
-        periodicidade=periodicidade,
-        status=payment_status,
-        nextDueDate=payment_due_date,
-        value=payment_value,
-        valorMensal=plano_cfg["value"],
-        desconto=desconto,
+        subscriptionId="", checkoutUrl=f"https://asaas.com/checkoutSession/show?id={quote(checkout_id)}",
+        plano=body.plano, periodicidade=periodicidade, status="PENDING",
+        nextDueDate=datetime.utcnow().strftime("%Y-%m-%d"), value=value,
+        valorMensal=plan["value"], desconto=discount,
     )
-
 
 
 @router.post("/k1/lex/auth/assinar-pix", response_model=AssinarPixOut)
@@ -310,6 +129,8 @@ def assinar_pix(body: AssinarPixIn, db: Session = Depends(get_db), payload=Depen
         raise HTTPException(404, "Tenant nao encontrado")
     if tenant.asaas_customer_id != body.asaasCustomerId:
         raise HTTPException(403, "Cliente Asaas nao vinculado a esta conta")
+    if tenant.asaas_checkout_id:
+        raise HTTPException(409, "Conclua ou aguarde a expiracao do checkout de cartao antes de iniciar PIX")
     if tenant.asaas_subscription_id and tenant.subscription_status in ("pending", "active"):
         raise HTTPException(409, "Ja existe uma assinatura vinculada a esta conta")
 
@@ -352,7 +173,7 @@ def assinar_pix(body: AssinarPixIn, db: Session = Depends(get_db), payload=Depen
                 timeout=15,
             )
             if qr_resp.status_code != 200:
-                raise HTTPException(422, f"Nao foi possivel recuperar o PIX vencido: {qr_resp.text}")
+                raise HTTPException(422, "Nao foi possivel recuperar o QR Code PIX no Asaas.")
             qr_data = qr_resp.json()
         except httpx.TimeoutException:
             raise HTTPException(504, "Timeout ao consultar a cobranca PIX no Asaas.")
@@ -387,7 +208,7 @@ def assinar_pix(body: AssinarPixIn, db: Session = Depends(get_db), payload=Depen
             timeout=20,
         )
         if resp.status_code not in (200, 201):
-            raise HTTPException(422, f"Asaas recusou: {resp.json().get('errors', resp.text)}")
+            raise HTTPException(422, "Asaas nao conseguiu criar a assinatura PIX.")
         sub = resp.json()
         subscription_id = sub.get("id")
         if not subscription_id:
@@ -430,7 +251,7 @@ def assinar_pix(body: AssinarPixIn, db: Session = Depends(get_db), payload=Depen
             timeout=15,
         )
         if resp.status_code != 200:
-            raise HTTPException(422, f"Erro ao obter QR Code PIX: {resp.text}")
+            raise HTTPException(422, "Nao foi possivel obter o QR Code PIX no Asaas.")
         qr_data = resp.json()
     except httpx.TimeoutException:
         raise HTTPException(504, "Timeout ao obter QR Code PIX")
@@ -457,7 +278,7 @@ def assinar_pix(body: AssinarPixIn, db: Session = Depends(get_db), payload=Depen
 
 
 @router.post("/k1/lex/auth/criar-cliente-asaas")
-def criar_cliente_asaas(body: HolderInfoIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def criar_cliente_asaas(body: HolderInfoIn, db: Session = Depends(get_db), payload=Depends(verify_checkout_token)):
     """Cria ou recupera um customer no Asaas para o usuario autenticado."""
     tenant = db.query(Tenant).filter_by(id=payload.get("tenant_id")).first()
     if not tenant:
@@ -492,8 +313,7 @@ def criar_cliente_asaas(body: HolderInfoIn, db: Session = Depends(get_db), paylo
                 timeout=15,
             )
         if resp.status_code not in (200, 201):
-            detail = resp.json().get("errors", resp.text)
-            raise HTTPException(422, f"Asaas recusou os dados do titular: {detail}")
+            raise HTTPException(422, "Asaas recusou os dados do titular. Confira e tente novamente.")
         customer_id = tenant.asaas_customer_id or resp.json().get("id")
         tenant.asaas_customer_id = customer_id
         tenant.billing_name = body.name
@@ -581,11 +401,44 @@ async def asaas_webhook(
     db.add(AsaasWebhookEvent(id=event_id, event=event_name))
 
     payment = event.get("payment") or {}
-    subscription_id = payment.get("subscription") or (event.get("subscription") or {}).get("id")
+    subscription_event = event.get("subscription") or {}
+    checkout_event = event.get("checkout") or {}
+    if event_name in ("CHECKOUT_CANCELED", "CHECKOUT_EXPIRED"):
+        tenant_ref = checkout_event.get("externalReference")
+        checkout_tenant = db.query(Tenant).filter_by(id=tenant_ref).with_for_update().first() if tenant_ref else None
+        if not checkout_tenant and checkout_event.get("id"):
+            checkout_tenant = db.query(Tenant).filter_by(asaas_checkout_id=checkout_event.get("id")).with_for_update().first()
+        if checkout_tenant and checkout_tenant.asaas_checkout_id == checkout_event.get("id"):
+            checkout_tenant.asaas_checkout_id = None
+            checkout_tenant.updated_at = datetime.utcnow()
+
+    tenant_ref = subscription_event.get("externalReference") or payment.get("externalReference")
+    if event_name == "SUBSCRIPTION_CREATED" and tenant_ref:
+        checkout_tenant = db.query(Tenant).filter_by(id=tenant_ref).with_for_update().first()
+        if (checkout_tenant and checkout_tenant.asaas_checkout_id
+                and subscription_event.get("customer") == checkout_tenant.asaas_customer_id):
+            checkout_tenant.asaas_subscription_id = subscription_event.get("id")
+            checkout_tenant.asaas_checkout_id = None
+            checkout_tenant.subscription_status = "pending"
+            checkout_tenant.subscription_cycle = subscription_event.get("cycle") or checkout_tenant.subscription_cycle
+            checkout_tenant.next_due_date = subscription_event.get("nextDueDate") or checkout_tenant.next_due_date
+            checkout_tenant.updated_at = datetime.utcnow()
+
+    subscription_id = payment.get("subscription") or subscription_event.get("id")
     if not subscription_id:
         db.commit()
         return {"ok": True, "ignored": True}
     tenant = db.query(Tenant).filter_by(asaas_subscription_id=subscription_id).with_for_update().first()
+    if not tenant and tenant_ref:
+        candidate = db.query(Tenant).filter_by(id=tenant_ref).with_for_update().first()
+        customer_id = payment.get("customer") or subscription_event.get("customer")
+        if (candidate and candidate.asaas_checkout_id
+                and customer_id == candidate.asaas_customer_id):
+            candidate.asaas_subscription_id = subscription_id
+            candidate.asaas_checkout_id = None
+            candidate.subscription_status = "pending"
+            candidate.updated_at = datetime.utcnow()
+            tenant = candidate
     if tenant:
         if event_name in ("PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"):
             grant_subscription_period(tenant, payment.get("id"))
@@ -602,13 +455,13 @@ async def asaas_webhook(
     return {"ok": True, "ignored": tenant is None}
 
 @router.get("/k1/lex/auth/billing-status")
-def billing_status(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def billing_status(db: Session = Depends(get_db), payload=Depends(verify_checkout_token)):
     tenant = db.query(Tenant).filter_by(id=payload.get("tenant_id")).first()
     if not tenant:
         raise HTTPException(404, "Tenant nao encontrado")
     now = datetime.utcnow()
     if tenant.plano == "trial":
-        trial_expired = tenant.trial_expires_at and tenant.trial_expires_at <= now
+        trial_expired = not tenant.trial_expires_at or tenant.trial_expires_at <= now
         if tenant.subscription_status == "pending" and trial_expired:
             status = "pending"
         else:
@@ -626,12 +479,14 @@ def billing_status(db: Session = Depends(get_db), payload=Depends(verify_token))
     else:
         status = "inactive"
     return {
-        "plano": tenant.plano,
+        "plano": tenant.subscription_plan if tenant.asaas_checkout_id else tenant.plano,
         "status": status,
         "subscriptionStatus": tenant.subscription_status,
         "nextDueDate": tenant.next_due_date,
         "trialExpiresAt": tenant.trial_expires_at.isoformat() if tenant.trial_expires_at else None,
         "subscriptionExpiresAt": tenant.subscription_expires_at.isoformat() + "Z" if tenant.subscription_expires_at else None,
+        "periodicidade": "trimestral" if tenant.subscription_cycle == "QUARTERLY" else "mensal",
+        "checkoutUrl": f"https://asaas.com/checkoutSession/show?id={quote(str(tenant.asaas_checkout_id))}" if tenant.asaas_checkout_id else None,
     }
 
 

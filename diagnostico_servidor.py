@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Script de diagnóstico para verificar o status do servidor Kealex
+Script de diagnÃ³stico para verificar o status do servidor Kealex
 """
 
 import requests
@@ -16,21 +16,21 @@ def test_url(url, description):
     try:
         response = requests.get(url, timeout=10)
         print(f"Status: {response.status_code}")
-        print(f"Headers: {dict(response.headers)}")
+        print(f"Content-Type: {response.headers.get('Content-Type', '')}")
         
         # Tentar parsear como JSON
         try:
             data = response.json()
-            print(f"Response JSON: {json.dumps(data, indent=2, ensure_ascii=False)}")
+            print("Response fields:", ", ".join(sorted(data.keys())) if isinstance(data, dict) else type(data).__name__)
         except:
-            print(f"Response Text: {response.text[:500]}...")
+            print(f"Response body omitted; bytes={len(response.content)}")
             
     except requests.exceptions.ConnectionError:
         print("[ERRO] Erro de conexao - servidor nao esta respondendo")
     except requests.exceptions.Timeout:
         print("[TIMEOUT] Timeout - servidor demorou para responder")
     except Exception as e:
-        print(f"[ERRO] Erro: {e}")
+        print(f"[ERRO] Request failed type={type(e).__name__}")
 
 def test_login(base_url):
     print(f"\n[LOGIN] TESTANDO LOGIN")
@@ -55,16 +55,16 @@ def test_login(base_url):
         
         print(f"URL: {login_url}")
         print(f"Status: {response.status_code}")
-        print(f"Headers: {dict(response.headers)}")
+        print(f"Content-Type: {response.headers.get('Content-Type', '')}")
         
         try:
             data = response.json()
-            print(f"Response: {json.dumps(data, indent=2, ensure_ascii=False)}")
+            print("Response fields:", ", ".join(sorted(data.keys())) if isinstance(data, dict) else type(data).__name__)
         except:
-            print(f"Response Text: {response.text}")
+            print(f"Response body omitted; bytes={len(response.content)}")
             
     except Exception as e:
-        print(f"[ERRO] Erro no login: {e}")
+        print(f"[ERRO] Login request failed type={type(e).__name__}")
 
 def main():
     print("DIAGNOSTICO DO SERVIDOR KEALEX")
@@ -82,11 +82,11 @@ def main():
     # Teste 3: Novo endpoint
     test_url(f"{base_url}/v1/lex/auth/login", "Testando novo endpoint /v1/lex/auth/login")
     
-    # Teste 4: Verificar se é FastAPI
-    test_url(f"{base_url}/docs", "Testando documentação FastAPI (/docs)")
+    # Teste 4: Verificar se Ã© FastAPI
+    test_url(f"{base_url}/docs", "Testando documentaÃ§Ã£o FastAPI (/docs)")
     test_url(f"{base_url}/openapi.json", "Testando OpenAPI schema")
     
-    # Teste 5: Outros endpoints possíveis
+    # Teste 5: Outros endpoints possÃ­veis
     test_url(f"{base_url}/health", "Testando health check")
     test_url(f"{base_url}/status", "Testando status")
     test_url(f"{base_url}/api", "Testando /api")
@@ -97,9 +97,9 @@ def main():
     
     print(f"\n[RESUMO] RESUMO DO DIAGNOSTICO")
     print("=" * 60)
-    print("1. Verifique se o docker-compose está rodando")
-    print("2. Verifique se o nginx está configurado corretamente")
-    print("3. Verifique se os serviços FastAPI estão funcionando")
+    print("1. Verifique se o docker-compose estÃ¡ rodando")
+    print("2. Verifique se o nginx estÃ¡ configurado corretamente")
+    print("3. Verifique se os serviÃ§os FastAPI estÃ£o funcionando")
     print("4. O erro 'Route POST:/api/errors/not-found' sugere outro framework")
     print("5. Pode haver um proxy reverso ou load balancer na frente")
 

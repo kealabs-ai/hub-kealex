@@ -23,3 +23,9 @@ class AppIntegrationTests(unittest.TestCase):
         paths = {route.path for route in app.routes}
         self.assertIn("/v1/lex/prazos", paths)
         self.assertIn("/v1/lex/prazos/vencendo", paths)
+        self.assertIn("/k1/lex/prazos", paths)
+        self.assertIn("/k1/lex/prazos/vencendo", paths)
+        self.assertIn("/k1/lex/prazos/get", paths)
+        self.assertIn("/k1/lex/prazos/by-processo", paths)
+        self.assertIn("/k1/lex/prazos/update", paths)
+        self.assertIn("/k1/lex/prazos/delete", paths)

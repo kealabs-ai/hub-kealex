@@ -31,9 +31,27 @@ def _audiencia_to_dict(row: Audiencia) -> dict:
         "updatedAt": row.updated_at.isoformat(),
     }
 
-def _enrich_processos(db: Session, processos: list[Processo]):
+def _process_client_for_scope(db: Session, process: Processo, payload: dict):
+    query = db.query(Cliente).filter(
+        Cliente.id == process.cliente_id,
+        Cliente.tenant_id == process.tenant_id,
+    )
+    if payload.get("role") in {"advogado", "juridico"}:
+        query = query.filter(Cliente.advogado_id == payload.get("sub"))
+    return query.first()
+
+
+def _enrich_processos(db: Session, processos: list[Processo], payload: dict):
+    if not processos:
+        return []
     ids = list({p.cliente_id for p in processos})
-    clientes = {c.id: c for c in db.query(Cliente).filter(Cliente.id.in_(ids)).all()}
+    query = db.query(Cliente).filter(
+        Cliente.id.in_(ids),
+        Cliente.tenant_id == payload.get("tenant_id"),
+    )
+    if payload.get("role") in {"advogado", "juridico"}:
+        query = query.filter(Cliente.advogado_id == payload.get("sub"))
+    clientes = {c.id: c for c in query.all()}
     return [_processo_to_dict(p, clientes.get(p.cliente_id), db) for p in processos]
 
 def _processo_to_dict(p: Processo, cliente: Cliente = None, db: Session = None):

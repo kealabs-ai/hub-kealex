@@ -1,7 +1,7 @@
 services:
   # Nginx API Gateway
   nginx-gateway:
-    build: ./nginx
+    build: ./api-gateway
     container_name: kealex-nginx-gateway
     ports:
       - "80:80"

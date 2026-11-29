@@ -58,7 +58,7 @@ O módulo carrega `.env` via `python-dotenv`.
 
 No startup, `Base.metadata.create_all(engine)` cria tabelas ausentes; falhas são registradas no log e não interrompem o startup, conforme o comportamento atual. `create_all()` não substitui migrações para alterações em tabelas existentes.
 
-O middleware `ActivityConsoleLogMiddleware` registra no stdout os corpos JSON de requisição e resposta para os prefixos de atividades. Esses corpos podem conter dados do usuário; leve esse comportamento em conta ao acessar logs e não amplie seu escopo sem necessidade.
+O middleware ActivityConsoleLogMiddleware registra método, caminho e status HTTP para os prefixos de atividades. Não registra corpos, query strings nem mensagens de exceção. A inicialização do banco registra apenas o tipo da exceção, nunca a mensagem, que pode conter detalhes de conexão.
 
 O `Dockerfile` usa Python 3.12 slim, instala `requirements.txt`, copia o serviço para `/app` e inicia `uvicorn main:app --host 0.0.0.0 --port 8000`.
 
@@ -75,3 +75,7 @@ python -m unittest discover -s tests/integration -v
 docker build -t svc-activities:teste .
 docker image ls svc-activities
 ```
+
+
+## Autorizacao de atividades e identidade do cliente
+Todos os oito endpoints de atividades usam `activity_access_guard`, que nega `role=cliente` com HTTP 403 enquanto nao houver associacao verificada entre identidade de login e cadastro de cliente. A regra tambem esta no fallback central. Nenhuma permissao nova foi aprovada para os outros papeis: filtros por usuario/tenant existentes permanecem, e escopo de advogado, escritorio, juridico e admin ainda exige matriz e aprovacao. Cobertura local: teste unitario da guarda e binding de todas as rotas, request HTTP 403 antes de obter DB, e contrato do fallback central.

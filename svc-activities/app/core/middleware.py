@@ -30,11 +30,11 @@ class ActivityConsoleLogMiddleware:
             await send(message)
 
         method = scope.get("method", "")
-        url = path
-        print(f"[svc-activities][request] {method} {url}", flush=True)
+        route = next((prefix for prefix in self._ACTIVITY_PREFIXES if path == prefix or path.startswith(prefix + "/")), "activity")
+        print(f"[svc-activities][request] {method} {route}", flush=True)
         try:
             await self.application(scope, receive, capture_send)
         except Exception as exc:
-            print(f"[svc-activities][error] {method} {url} {type(exc).__name__}", flush=True)
+            print(f"[svc-activities][error] {method} {route} {type(exc).__name__}", flush=True)
             raise
-        print(f"[svc-activities][response] {method} {url} status={response_status}", flush=True)
+        print(f"[svc-activities][response] {method} {route} status={response_status}", flush=True)

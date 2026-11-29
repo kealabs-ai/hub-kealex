@@ -32,3 +32,21 @@ O banco usa `KEALEX_DATABASE_URL` ou `KEALEX_DB_HOST`, `KEALEX_DB_NAME`, `KEALEX
 Antes do deploy, aplique `migrations/add_google_drive_analysis.sql` uma vez em cada banco existente. A migration adiciona as referências do Drive à tabela de arquivos e cria o armazenamento de credenciais criptografadas. Em instalações novas, o SQLAlchemy também cria essas estruturas no startup.
 
 Use Python 3.12, conforme o Dockerfile. Instale `requirements.txt`, rode `python -m unittest discover -s tests -v` e gere a imagem com `docker build -t svc-documentos:teste .` no diretório do serviço.
+
+## Document CRUD ownership
+
+The legacy metadata CRUD uses `tenant_id` plus `uploadado_por_id` for list/get/update/delete. This mirrors svc-arquivos owner-only access so metadata cannot expose file names or paths from another user in the same office. Creation permits staff roles only, validates process tenant ownership, and checks lawyer ownership. Cross-user office sharing remains a pending product/security decision.
+
+Successful document metadata list, read, update, link and delete operations record `metadata_list`, `metadata_access`, `metadata_update`, `link`, `unlink` or `metadata_delete` in the existing `kealex_file_audit_events` table. Events contain only tenant, actor, opaque file ID when applicable, action and timestamp. Events are committed with the associated write; unlink removes metadata but retains stored bytes. These writes require the tables from `migrations/create_kealex_file_metadata.sql`, which remains unapplied until the isolated migration gate is passed. SQLite scope tests verify the events, and that unlink does not delete stored-file metadata.
+
+## K1 compatibility route aliases
+
+CRUD routes now expose both `/v1/lex/documentos` and `/k1/lex/documentos` paths with the same tenant/user/process authorization. No schema or response shape changed.
+
+## Antimalware on analysis uploads
+
+Conversation file uploads are scanned through private ClamAV `INSTREAM` before document parsing or Google Drive transfer. The scanner uses `KEALEX_CLAMD_HOST`, `KEALEX_CLAMD_PORT` (default `3310`) and `KEALEX_CLAMD_TIMEOUT_SECONDS` (default `120`). Missing/unavailable scanner fails closed with HTTP 503, a malware verdict returns 422, and the temporary scan file is removed. Compose passes these variables to the service with an empty host by default; configure a private daemon before enabling this upload flow. Local tests mock scanner/Drive and do not prove daemon runtime, malware signatures, proxy behavior or live provider disclosure.
+
+## Google upload OAuth credential response
+
+`POST /api/v1/integrations/google/upload/callback` returns the short-lived exchange result (`client_secret` and Google `refresh_token`) only to the authenticated lawyer whose signed OAuth state matches the same tenant and user. The SPA uses the result in memory to save the credential through the encrypted configuration path. The response sets `Cache-Control: no-store`, `Pragma: no-cache` and `Referrer-Policy: no-referrer` on success and error responses; do not persist this payload in browser storage or logs.

@@ -42,15 +42,20 @@ from app.legacy_context import (
 router = APIRouter()
 
 
+def _ai_config_response(config) -> dict:
+    result = _row(config)
+    result["configured"] = bool(result.pop("api_key", None))
+    return result
+
+
 @router.get("/k1/lex/configuracoes/ia")
 def get_ia(db: Session = Depends(get_db), payload=Depends(_require_admin)):
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
     active = _get_or_create_cfg_ia(db, tenant_id, user_id)
     provider_cfg = db.get(CfgIaProvider, (tenant_id, active.provider))
-    result = _row(active)
-    legacy_key = result.pop("api_key", None)
-    result["configured"] = bool((provider_cfg.api_key if provider_cfg else None) or legacy_key)
+    result = _ai_config_response(active)
+    result["configured"] = bool((provider_cfg.api_key if provider_cfg else None) or result["configured"])
     return result
 
 
@@ -65,9 +70,8 @@ def get_ia_ativa(db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id = payload.get("sub")
     active = _get_or_create_cfg_ia(db, tenant_id, user_id)
     provider_cfg = db.get(CfgIaProvider, (tenant_id, active.provider))
-    result = _row(active)
-    legacy_key = result.pop("api_key", None)
-    result["configured"] = bool((provider_cfg.api_key if provider_cfg else None) or legacy_key)
+    result = _ai_config_response(active)
+    result["configured"] = bool((provider_cfg.api_key if provider_cfg else None) or result["configured"])
     return result
 
 
@@ -88,7 +92,7 @@ def save_ia(body: IaIn, db: Session = Depends(get_db), payload=Depends(_require_
             raise HTTPException(400, "API key Groq deve comecar com 'gsk-' ou 'gsk_'")
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_upsert_cfg_ia(db, tenant_id, user_id, data))
+    return _ai_config_response(_upsert_cfg_ia(db, tenant_id, user_id, data))
 
 
 @router.get("/k1/lex/configuracoes/ia/provedores")
@@ -166,10 +170,7 @@ def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=
     active.max_tokens, active.system_prompt, active.ativo = config.max_tokens, config.system_prompt, config.ativo
     active.updated_at = datetime.utcnow()
     db.commit()
-    result = _row(active)
-    result.pop("api_key", None)
-    result["configured"] = True
-    return result
+    return _ai_config_response(active)
 
 
 @router.post("/k1/lex/configuracoes/ia/chat")

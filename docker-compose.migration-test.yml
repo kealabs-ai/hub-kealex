@@ -1,0 +1,21 @@
+services:
+  mysql-migration-test:
+    image: mysql:8.4
+    profiles:
+      - migration-rehearsal
+    restart: "no"
+    environment:
+      MYSQL_DATABASE: ${KEALEX_TEST_MYSQL_DATABASE:-kealex_2_0_rehearsal}
+      MYSQL_USER: ${KEALEX_TEST_MYSQL_USER:-kealex_test}
+      MYSQL_PASSWORD: ${KEALEX_TEST_MYSQL_PASSWORD:?Set KEALEX_TEST_MYSQL_PASSWORD in .env.migration-test}
+      MYSQL_ROOT_PASSWORD: ${KEALEX_TEST_MYSQL_ROOT_PASSWORD:?Set KEALEX_TEST_MYSQL_ROOT_PASSWORD in .env.migration-test}
+    ports:
+      - "127.0.0.1:${KEALEX_TEST_MYSQL_PORT:-33306}:3306"
+    tmpfs:
+      - /var/lib/mysql:size=1g
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s

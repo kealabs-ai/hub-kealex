@@ -30,6 +30,8 @@ Gerenciar honorários vinculados a processos, clientes, advogados e escritórios
 ## Regras
 
 - Consultas são sempre filtradas pelo tenant do token.
+- As rotas financeiras são restritas a `admin`, `escritorio`, `advogado` e `juridico`; clientes recebem 403 enquanto não houver associação login-cliente aprovada.
+- Advogados consultam e alteram apenas seus honorários. Na criação, processo e cliente principal são validados no tenant; para advogados, ambos devem estar vinculados ao usuário autenticado. Escritório e advogado responsável são derivados do processo.
 - Valores são armazenados em centavos.
 - Os status existentes são `pendente`, `pago`, `vencido` e `cancelado`.
 - Preserve a tabela e os enums existentes; alterações de schema exigem migração versionada.
@@ -52,3 +54,5 @@ Use Python 3.12, alinhado ao Dockerfile. Após instalar `requirements.txt`, exec
 python -m unittest discover -s tests -v
 docker build -t svc-financeiro:teste .
 ```
+
+- All finance handlers also expose `/k1/lex/financeiro` compatibility routes; both prefixes share the same authorization, validation and persistence functions.

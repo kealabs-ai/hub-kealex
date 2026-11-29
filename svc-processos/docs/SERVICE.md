@@ -38,9 +38,13 @@ Gerenciar processos jurídicos por tenant, incluindo vínculo com cliente/advoga
 - Advogados acessam processos vinculados à própria identidade; clientes acessam seus próprios processos.
 - A criação exige cliente do tenant e gera as fases padrão existentes.
 - O avanço atualiza status de fases e `fase_atual` do processo.
-- Preserve tabelas, relacionamentos, status, caminhos `/k1/lex/processos` e respostas atuais.
+- Preserve tabelas, relacionamentos, status, caminhos `/k1/lex/processos` e seus aliases V1, alem das respostas atuais.
 - Mudanças de schema compartilhado exigem migração versionada.
 - Para adicionar vínculos cliente-processo ou demais partes, aplique `migrations/20261125_client_qualification_fields.sql` e depois `migrations/process_client_link.sql` antes da publicação.
+
+## Restricao temporaria de perfil cliente
+
+Embora o fluxo de produto preveja consulta de processos pelo cliente, as rotas atuais retornam 403 para `role=cliente` ate que exista uma associacao login-cliente segura e testada. A suite de autorizacao confirma esse bloqueio; nao remover a restricao sem implementar e validar o vinculo.
 
 ## Como alterar
 
@@ -59,3 +63,11 @@ Use Python 3.12, conforme o Dockerfile. Após instalar `requirements.txt`, execu
 python -m unittest discover -s tests -v
 docker build -t svc-processos:teste .
 ```
+
+## Diagnostic endpoint authorization
+
+The three aggregate diagnostic routes under `/k1/lex/debug` require the admin role and scope every process/phase query to the signed tenant. Per-process phase diagnostics remain guarded by the existing process owner/tenant scope. Diagnostic logs do not include process IDs or phase payloads.
+
+
+## V1 process compatibility aliases
+The frontend continues to use K1. The service now also registers `/v1/lex/processos` aliases for process CRUD, phase advance, client/party links and tracked-process operations. Both prefixes execute the same authorization and business handlers. Hostinger Nginx and production Traefik route both to this service; base Compose does not declare `svc-processos` and keeps only central K1 compatibility.

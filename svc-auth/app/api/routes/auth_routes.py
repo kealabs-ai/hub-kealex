@@ -83,7 +83,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
     db.refresh(user)
     db.refresh(tenant)
 
-    print(f"[REGISTER] novo trial: {body.email} | tenant={tenant.id}")
+    print("[REGISTER] Trial tenant created")
 
     return AuthUser(
         id=user.id,
@@ -176,7 +176,7 @@ def pre_register(body: PreRegisterIn, db: Session = Depends(get_db)):
          "exp": datetime.utcnow() + timedelta(hours=2), "pre": True},
         KEALEX_SECRET_KEY, ALGORITHM,
     )
-    print(f"[PRE-REGISTER] usuario inativo criado: {body.email} | tenant={tenant.id}")
+    print("[PRE-REGISTER] Inactive user created")
     return PreRegisterOut(userId=user.id, tenantId=tenant.id, token=token)
 
 

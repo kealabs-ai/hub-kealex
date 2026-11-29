@@ -24,6 +24,8 @@ cors_allowed_origins = [
     for origin in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+if "*" in cors_allowed_origins:
+    raise RuntimeError("KEALEX_CORS_ALLOWED_ORIGINS must list explicit origins; wildcard is forbidden")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_allowed_origins,
@@ -31,6 +33,21 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
+
+
+@app.middleware("http")
+async def prevent_document_metadata_caching(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if any(
+        path == base or path.startswith(base + "/")
+        for base in ("/documentos", "/k1/lex/documentos", "/v1/lex/documentos")
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 def startup_event():
     _init_db()
 

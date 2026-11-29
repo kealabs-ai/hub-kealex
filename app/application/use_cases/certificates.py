@@ -289,7 +289,6 @@ def _save_official_document(db: Session, row: CertificateRequest, certificate: d
 
 def _apply_cnd_result(db: Session, row: CertificateRequest, response: dict, user_id: str):
     status = response.get("Status")
-    api_message = response.get("Mensagem")
     certificate = response.get("Certidao")
     if status in {1, 2} and isinstance(certificate, dict):
         pdf_saved = _save_official_document(db, row, certificate)
@@ -303,23 +302,31 @@ def _apply_cnd_result(db: Session, row: CertificateRequest, response: dict, user
         row.status = "NOT_ISSUED"
         row.completed_at = datetime.utcnow()
         row.error_code = f"CONECTA_STATUS_{status}"
-        row.result_message = str(api_message or "A Receita Federal não emitiu a certidão.")[:250]
+        row.result_message = "A Receita Federal nao emitiu a certidao para os dados informados."
         _audit(db, row, user_id, "official_certificate_not_issued")
     elif status == 7:
-        row.status = "PROCESSING"
-        row.error_code = "CONECTA_PROCESSING"
-        row.result_message = str(api_message or "A consulta continua em processamento.")[:250]
-        row.result_key = str(response.get("Chave") or "") or None
-        _audit(db, row, user_id, "official_certificate_processing")
+        continuation_key = response.get("Chave")
+        if isinstance(continuation_key, str) and 1 <= len(continuation_key) <= 200:
+            row.status = "PROCESSING"
+            row.error_code = "CONECTA_PROCESSING"
+            row.result_message = "A consulta continua em processamento."
+            row.result_key = continuation_key
+            _audit(db, row, user_id, "official_certificate_processing")
+        else:
+            row.status = "FAILED"
+            row.error_code = "CONECTA_INVALID_RESPONSE"
+            row.result_message = "A consulta recebeu uma resposta inválida do emissor. Tente novamente mais tarde."
+            row.result_key = None
+            _audit(db, row, user_id, "official_certificate_failed")
     elif status in {5, 6}:
         row.status = "FAILED"
         row.error_code = f"CONECTA_STATUS_{status}"
-        row.result_message = str(api_message or "O serviço da Receita Federal está temporariamente indisponível. Tente novamente.")[:250]
+        row.result_message = "O servico da Receita Federal esta temporariamente indisponivel. Tente novamente."
         _audit(db, row, user_id, "official_certificate_temporarily_unavailable")
     else:
         row.status = "FAILED"
         row.error_code = f"CONECTA_STATUS_{status}" if status is not None else "CONECTA_INVALID_RESPONSE"
-        row.result_message = str(api_message or "A API CND não concluiu a emissão da certidão.")[:250]
+        row.result_message = "A API CND nao concluiu a emissao da certidao. Tente novamente mais tarde."
         _audit(db, row, user_id, "official_certificate_failed")
     row.updated_at = datetime.utcnow()
     confirm_service_credits(db, row.tenant_id, f"certidao:{row.id}")
@@ -358,7 +365,7 @@ def create_request(db: Session, payload: dict, provider: str, fields: dict):
         refund_service_credits(db, row.tenant_id, row.user_id, f"certidao:{row.id}")
         row.status = "FAILED"
         row.error_code = "CONECTA_INDISPONIVEL"
-        row.result_message = str(exc)
+        row.result_message = "Nao foi possivel concluir a consulta a Receita Federal. Tente novamente mais tarde."
         row.updated_at = datetime.utcnow()
         _audit(db, row, str(payload["sub"]), "official_certificate_failed")
         db.commit()
@@ -382,7 +389,7 @@ def continue_cnd_request(db: Session, row: CertificateRequest, user_id: str, fie
     except RuntimeError as exc:
         row.status = "FAILED"
         row.error_code = "CONECTA_INDISPONIVEL"
-        row.result_message = str(exc)
+        row.result_message = "Nao foi possivel concluir a consulta a Receita Federal. Tente novamente mais tarde."
         row.updated_at = datetime.utcnow()
         _audit(db, row, user_id, "official_certificate_failed")
         db.commit()

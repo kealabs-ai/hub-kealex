@@ -1,6 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy import text
 
-from app.legacy_context import DB_HOST, DB_NAME, DB_PORT, DB_USER, SessionLocal
+from app.api.dependencies import _require_admin
+from app.legacy_context import SessionLocal
 
 router = APIRouter()
 
@@ -11,27 +13,14 @@ def health_simple():
 
 
 @router.get("/debug/db-status")
-def debug_db_status():
-    """Debug endpoint para verificar status de conexão com banco de dados"""
+def debug_db_status(_payload=Depends(_require_admin)):
+    """Admin-only connectivity check without database configuration details."""
     try:
         with SessionLocal() as db:
-            result = db.execute("SELECT 1").fetchone()
-        return {
-            "status": "connected",
-            "database_url": f"mysql+pymysql://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
-            "host": DB_HOST,
-            "port": DB_PORT,
-            "database": DB_NAME
-        }
-    except Exception as e:
-        return {
-            "status": "error",
-            "error": str(e),
-            "database_url": f"mysql+pymysql://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}",
-            "host": DB_HOST,
-            "port": DB_PORT,
-            "database": DB_NAME
-        }
+            db.execute(text("SELECT 1")).fetchone()
+        return {"status": "connected"}
+    except Exception:
+        return {"status": "error"}
 
 
 @router.get("/k1/lex/health")

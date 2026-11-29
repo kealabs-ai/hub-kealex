@@ -1,5 +1,7 @@
 from fastapi import APIRouter
 
+from app.application.use_cases.serialization import _process_client_for_scope
+
 from app.legacy_context import (
     Cliente,
     Depends,
@@ -20,35 +22,40 @@ from app.legacy_context import (
 )
 
 router = APIRouter()
+_INTERNAL_ROLES = {"admin", "escritorio", "advogado", "juridico"}
+
+
+def _central_process_query(db: Session, payload: dict):
+    if payload.get("role") not in _INTERNAL_ROLES:
+        raise HTTPException(status_code=403, detail="Acesso negado")
+    query = db.query(Processo).filter_by(tenant_id=payload.get("tenant_id"))
+    if payload.get("role") in ("advogado", "juridico"):
+        query = query.filter_by(advogado_id=payload.get("sub"))
+    return query
 
 
 @router.get("/k1/lex/processos")
 def list_processos(db: Session = Depends(get_db), payload=Depends(verify_token)):
-    role, uid, tid = payload.get("role"), payload.get("sub"), payload.get("tenant_id")
-    q = db.query(Processo).filter_by(tenant_id=tid)
-    
-    if role == "cliente":
-        q = q.filter_by(cliente_id=uid)
-    elif role in ("advogado", "juridico"):
-        q = q.filter_by(advogado_id=uid)
-    
-    return _enrich_processos(db, q.all())
+    return _enrich_processos(db, _central_process_query(db, payload).all(), payload)
 
 
 @router.post("/k1/lex/processos/get")
 def get_processo(body: ProcessoGetIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    tenant_id = payload.get("tenant_id")
-    p = db.query(Processo).filter_by(id=body.id, tenant_id=tenant_id).first()
+    p = _central_process_query(db, payload).filter_by(id=body.id).first()
     if not p:
         raise HTTPException(404, "Não encontrado")
-    cliente = db.query(Cliente).filter_by(id=p.cliente_id).first()
+    cliente = _process_client_for_scope(db, p, payload)
     return _processo_to_dict(p, cliente, db)
 
 
 @router.post("/k1/lex/processos", status_code=201)
 def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+    _central_process_query(db, payload)
     tenant_id = payload.get("tenant_id")
-    cliente = db.query(Cliente).filter_by(id=body.clienteId, tenant_id=tenant_id).first()
+    cliente_query = db.query(Cliente).filter_by(id=body.clienteId, tenant_id=tenant_id)
+    if payload.get("role") == "advogado":
+        cliente_query = cliente_query.filter_by(advogado_id=payload.get("sub"))
+    cliente = cliente_query.first()
     if not cliente:
         raise HTTPException(404, "Cliente não encontrado")
     p = Processo(tenant_id=tenant_id, user_id=payload["sub"], escritorio_id=body.escritorioId,
@@ -76,22 +83,20 @@ def create_processo(body: ProcessoIn, db: Session = Depends(get_db), payload=Dep
 
 @router.post("/k1/lex/processos/update")
 def update_processo(body: ProcessoUpdate, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    tenant_id = payload.get("tenant_id")
-    p = db.query(Processo).filter_by(id=body.id, tenant_id=tenant_id).first()
+    p = _central_process_query(db, payload).filter_by(id=body.id).first()
     if not p:
         raise HTTPException(404, "Não encontrado")
     for k, v in body.model_dump(exclude_none=True, exclude={"id"}).items():
         setattr(p, k, v)
     p.updated_at = datetime.utcnow()
     db.commit(); db.refresh(p)
-    cliente = db.query(Cliente).filter_by(id=p.cliente_id).first()
+    cliente = _process_client_for_scope(db, p, payload)
     return _processo_to_dict(p, cliente, db)
 
 
 @router.post("/k1/lex/processos/delete")
 def delete_processo(body: ProcessoDeleteIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    tenant_id = payload.get("tenant_id")
-    p = db.query(Processo).filter_by(id=body.id, tenant_id=tenant_id).first()
+    p = _central_process_query(db, payload).filter_by(id=body.id).first()
     if not p:
         raise HTTPException(404, "Não encontrado")
     db.delete(p); db.commit()
@@ -104,8 +109,7 @@ def avancar_fase(body: dict, db: Session = Depends(get_db), payload=Depends(veri
     if not processo_id:
         raise HTTPException(400, "processoId obrigatório")
     
-    tenant_id = payload.get("tenant_id")
-    p = db.query(Processo).filter_by(id=processo_id, tenant_id=tenant_id).first()
+    p = _central_process_query(db, payload).filter_by(id=processo_id).first()
     if not p:
         raise HTTPException(404, "Processo não encontrado")
     
@@ -145,8 +149,7 @@ def listar_fases(body: dict, db: Session = Depends(get_db), payload=Depends(veri
     if not processo_id:
         raise HTTPException(400, "processoId obrigatorio")
     
-    tenant_id = payload.get("tenant_id")
-    p = db.query(Processo).filter_by(id=processo_id, tenant_id=tenant_id).first()
+    p = _central_process_query(db, payload).filter_by(id=processo_id).first()
     if not p:
         raise HTTPException(404, "Processo nao encontrado")
     

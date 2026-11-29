@@ -14,6 +14,7 @@ from app.infrastructure.security.bcrypt_hasher import hash_password
 
 router = APIRouter()
 
+@router.get("/k1/lex/usuarios")
 @router.get("/v1/lex/usuarios")
 def list_usuarios(db: Session = Depends(get_db), payload=Depends(team_guard)):
     tenant_id = payload.get("tenant_id")

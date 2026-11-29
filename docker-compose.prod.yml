@@ -137,6 +137,9 @@ services:
     image: kealex/svc-documentos:latest
     environment:
       - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY}
+      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-}
+      - KEALEX_CLAMD_PORT=${KEALEX_CLAMD_PORT:-3310}
+      - KEALEX_CLAMD_TIMEOUT_SECONDS=${KEALEX_CLAMD_TIMEOUT_SECONDS:-120}
       - KEALEX_GOOGLE_DRIVE_ENCRYPTION_KEY=${KEALEX_GOOGLE_DRIVE_ENCRYPTION_KEY:-}
       - KEALEX_GOOGLE_OAUTH_CLIENT_ID=${KEALEX_GOOGLE_OAUTH_CLIENT_ID:-}
       - KEALEX_GOOGLE_OAUTH_CLIENT_SECRET=${KEALEX_GOOGLE_OAUTH_CLIENT_SECRET:-}
@@ -154,7 +157,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"
-      - "traefik.http.routers.kealex-documentos.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && PathPrefix(`/v1/lex/documentos`)"
+      - "traefik.http.routers.kealex-documentos.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/documentos`) || PathPrefix(`/k1/lex/documentos`))"
       - "traefik.http.routers.kealex-documentos-analysis.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/k1/lex/analise-documentos`) || PathPrefix(`/api/v1/integrations/google`))"
       - "traefik.http.routers.kealex-documentos-analysis.entrypoints=https"
       - "traefik.http.routers.kealex-documentos-analysis.tls=true"
@@ -165,9 +168,8 @@ services:
       - "traefik.http.routers.kealex-documentos.tls=true"
       - "traefik.http.routers.kealex-documentos.service=kealex-documentos"
       - "traefik.http.services.kealex-documentos.loadbalancer.server.port=8000"
-      - "traefik.http.middlewares.kealex-doc-strip.stripprefix.prefixes=/v1/lex"
-      - "traefik.http.routers.kealex-documentos.middlewares=kealex-doc-strip,kealex-cors"
-      - "traefik.http.routers.kealex-documentos.priority=100"
+      - "traefik.http.routers.kealex-documentos.middlewares=kealex-cors"
+      - "traefik.http.routers.kealex-documentos.priority=300"
     networks:
       easypanel: {}
       kealex-internal:
@@ -243,14 +245,13 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"
-      - "traefik.http.routers.kealex-financeiro.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && PathPrefix(`/v1/lex/financeiro`)"
+      - "traefik.http.routers.kealex-financeiro.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/financeiro`) || PathPrefix(`/k1/lex/financeiro`))"
       - "traefik.http.routers.kealex-financeiro.entrypoints=https"
       - "traefik.http.routers.kealex-financeiro.tls=true"
       - "traefik.http.routers.kealex-financeiro.service=kealex-financeiro"
       - "traefik.http.services.kealex-financeiro.loadbalancer.server.port=8000"
-      - "traefik.http.middlewares.kealex-fin-strip.stripprefix.prefixes=/v1/lex"
-      - "traefik.http.routers.kealex-financeiro.middlewares=kealex-fin-strip,kealex-cors"
-      - "traefik.http.routers.kealex-financeiro.priority=100"
+      - "traefik.http.routers.kealex-financeiro.middlewares=kealex-cors"
+      - "traefik.http.routers.kealex-financeiro.priority=300"
     networks:
       - easypanel
       - kealex-internal
@@ -279,14 +280,13 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"
-      - "traefik.http.routers.kealex-prazos.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && PathPrefix(`/v1/lex/prazos`)"
+      - "traefik.http.routers.kealex-prazos.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/prazos`) || PathPrefix(`/k1/lex/prazos`))"
       - "traefik.http.routers.kealex-prazos.entrypoints=https"
       - "traefik.http.routers.kealex-prazos.tls=true"
       - "traefik.http.routers.kealex-prazos.service=kealex-prazos"
       - "traefik.http.services.kealex-prazos.loadbalancer.server.port=8000"
-      - "traefik.http.middlewares.kealex-praz-strip.stripprefix.prefixes=/v1/lex"
-      - "traefik.http.routers.kealex-prazos.middlewares=kealex-praz-strip,kealex-cors"
-      - "traefik.http.routers.kealex-prazos.priority=100"
+      - "traefik.http.routers.kealex-prazos.middlewares=kealex-cors"
+      - "traefik.http.routers.kealex-prazos.priority=300"
     networks:
       - easypanel
       - kealex-internal
@@ -315,7 +315,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"
-      - "traefik.http.routers.kealex-usuarios.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && PathPrefix(`/v1/lex/usuarios`)"
+      - "traefik.http.routers.kealex-usuarios.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/usuarios`) || PathPrefix(`/k1/lex/usuarios`))"
       - "traefik.http.routers.kealex-usuarios.entrypoints=https"
       - "traefik.http.routers.kealex-usuarios.tls=true"
       - "traefik.http.routers.kealex-usuarios.service=kealex-usuarios"
@@ -512,14 +512,14 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"
-      - "traefik.http.routers.kealex-cobrancas.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && PathPrefix(`/v1/lex/cobrancas`)"
+      - "traefik.http.routers.kealex-cobrancas.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/cobrancas`) || PathPrefix(`/k1/lex/cobrancas`))"
       - "traefik.http.routers.kealex-cobrancas.entrypoints=https"
       - "traefik.http.routers.kealex-cobrancas.tls=true"
       - "traefik.http.routers.kealex-cobrancas.service=kealex-cobrancas"
       - "traefik.http.services.kealex-cobrancas.loadbalancer.server.port=8000"
-      - "traefik.http.middlewares.kealex-cob-strip.stripprefix.prefixes=/v1/lex"
+      - "traefik.http.middlewares.kealex-cob-strip.stripprefix.prefixes=/v1/lex,/k1/lex"
       - "traefik.http.routers.kealex-cobrancas.middlewares=kealex-cob-strip,kealex-cors"
-      - "traefik.http.routers.kealex-cobrancas.priority=100"
+      - "traefik.http.routers.kealex-cobrancas.priority=300"
     networks:
       - easypanel
       - kealex-internal
@@ -544,7 +544,7 @@ services:
       - "traefik.http.routers.kealex-gw.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_ROOT_DOMAIN}`) || Host(`${KEALEX_PUBLIC_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex`) || PathPrefix(`/k1/lex`) || PathPrefix(`/docs`))"
       - "traefik.http.routers.kealex-gw.entrypoints=https"
       - "traefik.http.routers.kealex-gw.tls=true"
-      - "traefik.http.routers.kealex-gw.priority=200"
+      - "traefik.http.routers.kealex-gw.priority=1"
     networks:
       - easypanel
       - kealex-internal
@@ -572,6 +572,9 @@ services:
       - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
       - UPLOAD_DIR=/data/uploads
       - MAX_UPLOAD_BYTES=${KEALEX_MAX_UPLOAD_BYTES:-104857600}
+      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-}
+      - KEALEX_CLAMD_PORT=${KEALEX_CLAMD_PORT:-3310}
+      - KEALEX_CLAMD_TIMEOUT_SECONDS=${KEALEX_CLAMD_TIMEOUT_SECONDS:-120}
     volumes:
       - kealex-uploads:/data/uploads
     labels:

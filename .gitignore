@@ -9,6 +9,7 @@
 .env.local
 .env.production
 .env.staging
+.env.migration-test
 *.env
 
 # Certificados SSL

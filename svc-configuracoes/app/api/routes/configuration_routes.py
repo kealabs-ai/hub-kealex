@@ -14,6 +14,7 @@ from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from app.api.dependencies import require_admin, verify_token
+from app.core.config import KEALEX_DATABASE_URL
 from app.application.use_cases.configuration_support import _get_or_create, _row, _upsert
 from app.application.use_cases.ai_catalog import MODELOS_DISPONIVEIS, IA_DEFAULT_MODELS, _validate_model_provider
 from app.application.use_cases.ai_policy import _assert_ai_menu, _effective_ai_policy, _json_items, _model_allowed, _plan_key
@@ -23,6 +24,24 @@ from app.infrastructure.database.session import get_db
 from app.api.schemas.configuration_schema import GeralIn, CdnIn, DatabaseIn, UserApiKeyCreate, UserApiKeyUpdate, IaIn, IaProviderIn, IaChatMessage, IaChatIn, UsuariosIn, SegurancaIn, NotificacoesIn
 
 router = APIRouter()
+
+
+def _safe_config_response(row, secret_fields: tuple[str, ...]) -> dict:
+    """Serialize configuration without returning credential material."""
+    result = _row(row)
+    for field in secret_fields:
+        configured = bool(getattr(row, field, None))
+        result.pop(field, None)
+        result[f"{field}_configured"] = configured
+    return result
+
+
+def _preserve_omitted_secrets(row, data: dict, secret_fields: tuple[str, ...]) -> dict:
+    """Blank secret inputs mean keep the existing credential."""
+    for field in secret_fields:
+        if not data.get(field):
+            data.pop(field, None)
+    return data
 
 
 @router.get("/k1/lex/configuracoes/geral")
@@ -44,13 +63,15 @@ def save_geral(body: GeralIn, db: Session = Depends(get_db), payload=Depends(req
 def get_cdn(db: Session = Depends(get_db), payload=Depends(require_admin)):
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_get_or_create(db, CfgCdn, tenant_id, user_id))
+    return _safe_config_response(_get_or_create(db, CfgCdn, tenant_id, user_id), ("access_key_id", "secret_access_key"))
 
 @router.post("/k1/lex/configuracoes/cdn")
 def save_cdn(body: CdnIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_upsert(db, CfgCdn, tenant_id, user_id, body.model_dump(exclude_none=True)))
+    row = _get_or_create(db, CfgCdn, tenant_id, user_id)
+    data = _preserve_omitted_secrets(row, body.model_dump(exclude_none=True), ("access_key_id", "secret_access_key"))
+    return _safe_config_response(_upsert(db, CfgCdn, tenant_id, user_id, data), ("access_key_id", "secret_access_key"))
 
 # â”€â”€ Database â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -63,22 +84,22 @@ def get_database_env(payload=Depends(require_admin)):
         "host": database_url.host or "",
         "port": str(database_url.port or ""),
         "name": database_url.database or "",
-        "user": database_url.username or "",
-        "password": "********" if database_url.password else "",
-        "connection_string": database_url.render_as_string(hide_password=True),
+        "configured": bool(database_url.host and database_url.database),
     }
 
 @router.get("/k1/lex/configuracoes/database")
 def get_database(db: Session = Depends(get_db), payload=Depends(require_admin)):
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_get_or_create(db, CfgDatabase, tenant_id, user_id))
+    return _safe_config_response(_get_or_create(db, CfgDatabase, tenant_id, user_id), ("connection_string",))
 
 @router.post("/k1/lex/configuracoes/database")
 def save_database(body: DatabaseIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_upsert(db, CfgDatabase, tenant_id, user_id, body.model_dump(exclude_none=True)))
+    row = _get_or_create(db, CfgDatabase, tenant_id, user_id)
+    data = _preserve_omitted_secrets(row, body.model_dump(exclude_none=True), ("connection_string",))
+    return _safe_config_response(_upsert(db, CfgDatabase, tenant_id, user_id, data), ("connection_string",))
 
 # â”€â”€ IA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -201,7 +222,10 @@ def save_ia(body: IaIn, db: Session = Depends(get_db), payload=Depends(require_a
     
     tenant_id = payload.get("tenant_id")
     user_id = payload.get("sub")
-    return _row(_upsert(db, CfgIa, tenant_id, user_id, data))
+    saved = _upsert(db, CfgIa, tenant_id, user_id, data)
+    result = _row(saved)
+    result["configured"] = bool(result.pop("api_key", None))
+    return result
 
 
 @router.get("/k1/lex/configuracoes/ia/provedores")
@@ -311,8 +335,8 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
         with urllib.request.urlopen(request, timeout=120) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise HTTPException(502, f"A OpenAI respondeu com erro ({exc.code}): {detail[:1000]}") from exc
+        # Provider bodies can echo prompts, documents, or credentials. Do not expose them.
+        raise HTTPException(502, f"A OpenAI respondeu com erro ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise HTTPException(502, "NÃƒÂ£o foi possÃƒÂ­vel conectar ÃƒÂ  OpenAI.") from exc
     return result.get("output_text") or "".join(
@@ -346,7 +370,7 @@ def _provider_response(provider: str, api_key: str, model: str, system_prompt: s
         detail = exc.read().decode("utf-8", errors="replace")
         if provider == "groq" and exc.code == 403 and "1010" in detail:
             raise HTTPException(502, "O acesso do servidor ao Groq foi bloqueado pelo Cloudflare (erro 1010). Confira as regras de seguranÃ§a ou a rota de saÃ­da do servidor no provedor.") from exc
-        raise HTTPException(502, f"{provider} respondeu com erro ({exc.code}): {detail[:1000]}") from exc
+        raise HTTPException(502, f"O provedor {provider} respondeu com erro ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise HTTPException(502, f"NÃ£o foi possÃ­vel conectar ao provedor {provider}.") from exc
     if provider == "claude":

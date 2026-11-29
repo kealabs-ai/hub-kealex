@@ -76,3 +76,7 @@ python -m unittest discover -s tests/integration -v
 docker build -t svc-clientes:teste .
 docker image ls svc-clientes
 ```
+
+
+## Cobertura de autorizacao isolada - 27/11/2026
+`tests/unit/test_client_authorization.py` usa JWTs de teste e SQLite em memoria para validar escopo por tenant/advogado, limites de admin, papeis negados e derivacao do escopo de criacao a partir das claims. A suite unit passou 8/8 e integration 2/2 em Python 3.12. Isso nao valida MySQL compartilhado, gateway efetivo nem politicas de outros servicos.

@@ -55,3 +55,14 @@ Ao continuar a extração, preserve os contratos existentes e atualize os testes
 Os testes relevantes ficam na raiz do repositório: `test_processos.py`, `test_processos_fases.py`, `test_intimacoes.py` e `test_public_keys.py`. Consulte também os diretórios de testes dos microserviços; cada suíte deve ser executada no contexto do serviço que a mantém.
 
 O Dockerfile da raiz carrega `app.main:app`; a execução local deve usar o mesmo import path e as dependências da raiz.
+
+## Escopo do cliente ao serializar processos
+
+O fallback central resolve `processos.cliente_id` com `tenant_id` igual ao processo. Para `advogado` e `juridico`, exige tambem `clientes.advogado_id` igual ao usuario autenticado. Lista, detalhe e atualizacao usam essa regra; referencias legadas inconsistentes nao devem serializar nome ou email de outro escopo.
+
+## Privacidade de erros Asaas
+As rotas centrais de pagador e assinatura PIX retornam erros controlados em falhas de cadastro, criacao de assinatura e QR Code; nao inclua `response.text` nem erros livres do provedor nas respostas. `tests/test_asaas_error_privacy.py` simula erros JSON e nao-JSON com CPF/token e confirma que o corpo do provedor nao e interpretado nem retornado. O teste nao conecta ao Asaas nem ao banco.
+
+## Privacidade de erros de provedores de IA
+
+Os adaptadores de `app/application/use_cases/ai_providers.py` preservam HTTP 502, mas retornam mensagens controladas sem o corpo de erro externo, que pode ecoar prompts, documentos juridicos ou credenciais. A regressao `tests/test_ai_provider_error_privacy.py` simula erros HTTP OpenAI e Anthropic e confirma que fragmentos sensiveis do corpo nao aparecem na resposta. Nenhuma chamada real a provedor e feita.

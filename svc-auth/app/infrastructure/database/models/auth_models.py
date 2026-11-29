@@ -1,6 +1,6 @@
 import enum, uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Boolean, DateTime, Integer, Enum as SAEnum
+from sqlalchemy import Column, String, Boolean, DateTime, Integer, Index, Enum as SAEnum
 from sqlalchemy.orm import DeclarativeBase
 
 class Base(DeclarativeBase): pass
@@ -14,6 +14,7 @@ class RoleEnum(str, enum.Enum):
 
 class Tenant(Base):
     __tablename__ = "tenants"
+    __table_args__ = (Index("idx_tenants_asaas_checkout_id", "asaas_checkout_id"),)
     id               = Column(String(36),  primary_key=True, default=lambda: str(uuid.uuid4()))
     nome             = Column(String(255), nullable=False)
     slug             = Column(String(100), unique=True, nullable=False)
@@ -34,6 +35,7 @@ class Tenant(Base):
     billing_city = Column(String(100), nullable=True)
     billing_state = Column(String(2), nullable=True)
     asaas_subscription_id = Column(String(80), nullable=True)
+    asaas_checkout_id = Column(String(80), nullable=True)
     subscription_plan = Column(String(20), nullable=True)
     subscription_cycle = Column(String(20), nullable=True)
     subscription_expires_at = Column(DateTime, nullable=True)

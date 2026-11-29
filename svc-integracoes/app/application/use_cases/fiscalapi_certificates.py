@@ -47,7 +47,7 @@ def _digits(value: str | None) -> str:
 def _validate_uf(value: str) -> str:
     uf = (value or "").strip().upper()
     if uf not in SUPPORTED_UFS:
-        raise HTTPException(422, "Informe uma UF válida entre as 27 unidades federativas.")
+        raise HTTPException(422, "Informe uma UF vÃ¡lida entre as 27 unidades federativas.")
     return uf
 
 
@@ -64,15 +64,15 @@ def _document(payload: dict, allowed: tuple[str, ...], required: bool = True) ->
     if name == "cpf":
         value = _digits(value)
         if not validate_cpf(value):
-            raise HTTPException(422, "CPF inválido.")
+            raise HTTPException(422, "CPF invÃ¡lido.")
     elif name == "cnpj":
         value = _digits(value)
         if not validate_cnpj(value):
-            raise HTTPException(422, "CNPJ inválido.")
+            raise HTTPException(422, "CNPJ invÃ¡lido.")
     elif name == "ie":
         value = re.sub(r"\s+", "", value)
         if not value or len(value) > 30 or not re.fullmatch(r"[A-Za-z0-9./-]+", value):
-            raise HTTPException(422, "Inscrição Estadual inválida.")
+            raise HTTPException(422, "InscriÃ§Ã£o Estadual invÃ¡lida.")
     return name, value
 
 
@@ -81,7 +81,7 @@ def _document_prefer_cnpj(payload: dict) -> tuple[str, str]:
 
 
 def build_provider_call(service: str, payload: dict) -> tuple[str, dict, str | None, str | None]:
-    """Valida cada modalidade e produz somente parâmetros documentados pela FiscalAPI."""
+    """Valida cada modalidade e produz somente parÃ¢metros documentados pela FiscalAPI."""
     if service == "consulta-ie":
         identifier_type, identifier = _document(payload, ("cpf", "cnpj", "ie"))
         params = {"uf": _validate_uf(payload.get("uf")), identifier_type: identifier}
@@ -93,7 +93,7 @@ def build_provider_call(service: str, payload: dict) -> tuple[str, dict, str | N
         mode = payload.get("tipo")
         endpoint = ENRICHMENT_ENDPOINTS.get(mode)
         if not endpoint:
-            raise HTTPException(422, "Tipo de enriquecimento não suportado. Use cnpj ou simples_nacional.")
+            raise HTTPException(422, "Tipo de enriquecimento nÃ£o suportado. Use cnpj ou simples_nacional.")
         cnpj_value = str(payload.get("cnpj") or "").strip()
         compact_cnpj = re.sub(r"[^A-Za-z0-9]", "", cnpj_value).upper()
         if mode == "simples_nacional" and len(compact_cnpj) == 14 and compact_cnpj.isalnum() and not compact_cnpj.isdigit():
@@ -113,7 +113,7 @@ def build_provider_call(service: str, payload: dict) -> tuple[str, dict, str | N
         certificate_type = payload.get("tipo")
         endpoint_and_name = FEDERAL_ENDPOINTS.get(certificate_type)
         if not endpoint_and_name:
-            raise HTTPException(422, "Tipo de certidão federal não suportado.")
+            raise HTTPException(422, "Tipo de certidÃ£o federal nÃ£o suportado.")
         endpoint, _ = endpoint_and_name
         identifier_type, identifier = _document_prefer_cnpj(payload)
         if certificate_type == "cnd_federal" and identifier_type != "cnpj":
@@ -127,7 +127,7 @@ def build_provider_call(service: str, payload: dict) -> tuple[str, dict, str | N
         identifier_type, identifier = _document(payload, ("cpf", "cnpj"))
         return "/api/consultar-sigef", {identifier_type: identifier}, identifier_type, identifier
 
-    raise HTTPException(404, "Serviço FiscalAPI não encontrado.")
+    raise HTTPException(404, "ServiÃ§o FiscalAPI nÃ£o encontrado.")
 
 
 def _mask(value: str | None) -> str | None:
@@ -138,7 +138,7 @@ def _mask(value: str | None) -> str | None:
         return f"***.***.{digits[6:9]}-**"
     if len(digits) == 14:
         return f"**.***.***/{digits[8:12]}-**"
-    return f"••••{value[-4:]}"
+    return f"â€¢â€¢â€¢â€¢{value[-4:]}"
 
 
 def _extract_pdf(value):
@@ -201,7 +201,7 @@ def _no_results(service: str, data) -> bool:
 def _response(row: FiscalApiConsulta) -> dict:
     data = _decrypt_json(row.normalized_result_json) if row.normalized_result_json else None
     success = row.status in {"CONCLUIDA", "SEM_RESULTADOS"}
-    error = None if success else {"code": row.error_code or row.status, "message": row.public_error or "A consulta não pôde ser concluída."}
+    error = None if success else {"code": row.error_code or row.status, "message": row.public_error or "A consulta nÃ£o pÃ´de ser concluÃ­da."}
     return {
         "success": success,
         "data": data,
@@ -234,7 +234,7 @@ def _decrypt_json(value: str):
 
 def _raise_stored_error(row: FiscalApiConsulta) -> None:
     if row.status == "PROCESSANDO":
-        raise HTTPException(409, {"code": "CONSULTA_EM_PROCESSAMENTO", "message": "A solicitação com esta chave ainda está sendo processada.", "request_id": row.id})
+        raise HTTPException(409, {"code": "CONSULTA_EM_PROCESSAMENTO", "message": "A solicitaÃ§Ã£o com esta chave ainda estÃ¡ sendo processada.", "request_id": row.id})
     if row.http_error_code:
         headers = {"Retry-After": row.retry_after} if getattr(row, "retry_after", None) else None
         raise HTTPException(row.http_error_code, {"code": row.error_code, "message": row.public_error}, headers=headers)
@@ -259,7 +259,7 @@ def create_consultation(
 ) -> dict:
     key = (idempotency_key or "").strip()
     if not key or len(key) > 120:
-        raise HTTPException(422, "Informe uma chave Idempotency-Key válida de até 120 caracteres.")
+        raise HTTPException(422, "Informe uma chave Idempotency-Key vÃ¡lida de atÃ© 120 caracteres.")
     path, params, identifier_type, identifier = build_provider_call(service, payload)
     canonical = json.dumps({"service": service, "path": path, "params": params}, sort_keys=True, separators=(",", ":"))
     request_hash = hashlib.sha256(canonical.encode()).hexdigest()
@@ -267,7 +267,7 @@ def create_consultation(
     existing = db.query(FiscalApiConsulta).filter_by(tenant_id=tenant_id, user_id=user_id, idempotency_key=key).first()
     if existing:
         if not hmac.compare_digest(existing.request_hash, request_hash):
-            raise HTTPException(409, "A chave Idempotency-Key já foi usada com parâmetros diferentes.")
+            raise HTTPException(409, "A chave Idempotency-Key jÃ¡ foi usada com parÃ¢metros diferentes.")
         _raise_stored_error(existing)
         existing.document_available = db.query(FiscalApiDocumento.id).filter_by(consultation_id=existing.id).first() is not None
         return _response(existing)
@@ -297,7 +297,7 @@ def create_consultation(
         raced = db.query(FiscalApiConsulta).filter_by(tenant_id=tenant_id, user_id=user_id, idempotency_key=key).first()
         if raced:
             if not hmac.compare_digest(raced.request_hash, request_hash):
-                raise HTTPException(409, "A chave Idempotency-Key já foi usada com parâmetros diferentes.")
+                raise HTTPException(409, "A chave Idempotency-Key jÃ¡ foi usada com parÃ¢metros diferentes.")
             _raise_stored_error(raced)
             raced.document_available = db.query(FiscalApiDocumento.id).filter_by(consultation_id=raced.id).first() is not None
             return _response(raced)
@@ -314,17 +314,17 @@ def create_consultation(
         row.retry_after = exc.retry_after
         row.completed_at = datetime.utcnow()
         db.commit()
-        logger.warning("FiscalAPI consultation failed: service=%s request_id=%s status=%s code=%s", service, row.id, exc.status_code, exc.code)
+        logger.warning("FiscalAPI consultation failed: service=%s status=%s code=%s", service, exc.status_code, exc.code)
         headers = {"Retry-After": exc.retry_after} if exc.retry_after else None
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message, "request_id": row.id}, headers=headers) from exc
     except Exception as exc:
         row.status = "FALHA"
         row.error_code = "ERRO_INTERNO"
-        row.public_error = "Não foi possível concluir a consulta agora. Tente novamente mais tarde."
+        row.public_error = "NÃ£o foi possÃ­vel concluir a consulta agora. Tente novamente mais tarde."
         row.http_error_code = 502
         row.completed_at = datetime.utcnow()
         db.commit()
-        logger.exception("Unexpected FiscalAPI integration error: service=%s request_id=%s", service, row.id)
+        logger.error("Unexpected FiscalAPI integration error: service=%s type=%s", service, type(exc).__name__)
         raise HTTPException(502, {"code": row.error_code, "message": row.public_error, "request_id": row.id}) from exc
 
     data = _normalized_data(service, payload, body)
@@ -361,7 +361,7 @@ def create_consultation(
 def get_consultation(db: Session, tenant_id: str, user_id: str, consultation_id: str) -> dict:
     row = db.query(FiscalApiConsulta).filter_by(id=consultation_id, tenant_id=tenant_id, user_id=user_id).first()
     if not row:
-        raise HTTPException(404, "Consulta não encontrada.")
+        raise HTTPException(404, "Consulta nÃ£o encontrada.")
     row.document_available = db.query(FiscalApiDocumento.id).filter_by(consultation_id=row.id).first() is not None
     return _response(row)
 
@@ -369,14 +369,14 @@ def get_consultation(db: Session, tenant_id: str, user_id: str, consultation_id:
 def get_consultation_document(db: Session, tenant_id: str, user_id: str, consultation_id: str) -> tuple[bytes, str]:
     row = db.query(FiscalApiConsulta).filter_by(id=consultation_id, tenant_id=tenant_id, user_id=user_id).first()
     if not row:
-        raise HTTPException(404, "Consulta não encontrada.")
+        raise HTTPException(404, "Consulta nÃ£o encontrada.")
     document = db.query(FiscalApiDocumento).filter_by(consultation_id=row.id).first()
     if not document:
-        raise HTTPException(404, "O fornecedor não disponibilizou PDF para esta consulta.")
+        raise HTTPException(404, "O fornecedor nÃ£o disponibilizou PDF para esta consulta.")
     try:
         content = _document_cipher.decrypt(document.file_data)
     except Exception as exc:
-        raise HTTPException(500, "Não foi possível validar o documento armazenado.") from exc
+        raise HTTPException(500, "NÃ£o foi possÃ­vel validar o documento armazenado.") from exc
     if not hmac.compare_digest(hashlib.sha256(content).hexdigest(), document.file_hash):
-        raise HTTPException(500, "A integridade do documento armazenado não pôde ser confirmada.")
+        raise HTTPException(500, "A integridade do documento armazenado nÃ£o pÃ´de ser confirmada.")
     return content, document.filename

@@ -22,11 +22,11 @@ with engine.connect() as conn:
     for nome, email, senha, role in users:
         exists = conn.execute(text("SELECT id FROM usuarios WHERE email = :e"), {"e": email}).fetchone()
         if exists:
-            print(f"Já existe: {email}")
+            print("Existing seed user skipped")
             continue
         h = bcrypt.hashpw(senha.encode(), bcrypt.gensalt()).decode()
         conn.execute(text(
             "INSERT INTO usuarios (id, nome, email, senha_hash, role, ativo) VALUES (UUID(), :n, :e, :h, :r, 1)"
         ), {"n": nome, "e": email, "h": h, "r": role})
         conn.commit()
-        print(f"Criado: {email} ({role})")
+        print("Seed user created")

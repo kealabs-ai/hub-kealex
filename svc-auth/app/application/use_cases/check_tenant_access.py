@@ -10,7 +10,7 @@ def check_tenant_access(tenant, role: str) -> None:
     if not tenant.ativo:
         raise TenantAccessDenied("Conta inativa. Regularize sua assinatura para continuar.")
     if tenant.plano == "trial":
-        if tenant.trial_expires_at and datetime.utcnow() >= tenant.trial_expires_at:
+        if not tenant.trial_expires_at or datetime.utcnow() >= tenant.trial_expires_at:
             raise TenantAccessDenied("Trial expirado. Assine um plano para continuar.")
         return
     if tenant.plano in ("starter", "professional", "enterprise") and tenant.subscription_status == "active":

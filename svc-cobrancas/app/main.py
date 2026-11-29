@@ -1,3 +1,5 @@
+import os
+
 import logging
 
 from fastapi import FastAPI
@@ -7,9 +9,14 @@ from app.api.routes.cobrancas_routes import router as cobrancas_router
 from app.infrastructure.database.models.cobranca_model import Base
 from app.infrastructure.database.session import engine
 
-logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+for _logger_name in ("sqlalchemy.engine", "httpx", "httpcore", "requests", "urllib3"):
+    logging.getLogger(_logger_name).setLevel(logging.WARNING)
 app = FastAPI(title="svc-cobrancas")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+cors_allowed_origins = [origin.strip() for origin in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+if "*" in cors_allowed_origins:
+    raise RuntimeError("KEALEX_CORS_ALLOWED_ORIGINS must list explicit origins; wildcard is forbidden")
+app.add_middleware(CORSMiddleware, allow_origins=cors_allowed_origins, allow_methods=["*"], allow_headers=["*"])
 app.include_router(cobrancas_router)
 
 
@@ -18,9 +25,7 @@ def startup_event():
     try:
         Base.metadata.create_all(engine)
     except Exception as exc:
-        print(f"[ERRO] Database init falhou: {type(exc).__name__}: {exc}")
-        import traceback
-        traceback.print_exc()
+        logging.error("[svc-cobrancas] database initialization failed type=%s", type(exc).__name__)
 
 
 @app.get("/health")

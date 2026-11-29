@@ -199,3 +199,11 @@ svc-repositorios:
 - Suporte a versionamento de arquivos
 - Integração com S3/MinIO
 - Sincronização automática de repositórios
+
+
+## Limites de upload
+`MAX_UPLOAD_BYTES` controla o tamanho maximo por upload no endpoint legado de repositorios (padrao: 104857600 bytes / 100 MiB). O armazenamento usa um nome opaco gerado pelo servidor; o nome original e mantido apenas como metadado.
+
+
+## Verificacao antimalware
+Uploads so sao persistidos apos veredito limpo do ClamAV `clamd`. Configure `KEALEX_CLAMD_HOST`, `KEALEX_CLAMD_PORT` (padrao `3310`) e `KEALEX_CLAMD_TIMEOUT_SECONDS` (padrao `120`). Host vazio, erro ou resposta ambigua retorna HTTP 503; malware detectado retorna HTTP 422. O host padrao vazio bloqueia uploads ate provisionar um scanner privado.

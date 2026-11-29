@@ -7,7 +7,7 @@ from sqlalchemy import (
     Integer, Numeric, PrimaryKeyConstraint, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMBLOB
+from sqlalchemy.dialects.mysql import CHAR as MYSQL_CHAR, LONGTEXT, MEDIUMBLOB
 
 from app.domain.entities.enums import RoleEnum, StatusEnum
 
@@ -15,6 +15,7 @@ class Base(DeclarativeBase): pass
 
 class Tenant(Base):
     __tablename__ = "tenants"
+    __table_args__ = (Index("idx_tenants_asaas_checkout_id", "asaas_checkout_id"),)
     id               = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     nome             = Column(String(255), nullable=False)
     slug             = Column(String(100), unique=True, nullable=False)
@@ -38,6 +39,7 @@ class Tenant(Base):
     perfil                = Column(String(50),  nullable=True)
     asaas_customer_id     = Column(String(80),  nullable=True)
     asaas_subscription_id = Column(String(80),  nullable=True)
+    asaas_checkout_id      = Column(String(80),  nullable=True)
     subscription_plan     = Column(String(20),  nullable=True)
     subscription_cycle    = Column(String(20),  nullable=True)
     subscription_expires_at = Column(DateTime, nullable=True)
@@ -197,14 +199,17 @@ class AITokenUsage(Base):
 
 class Documento(Base):
     __tablename__ = "documentos"
+    __table_args__ = (UniqueConstraint("tenant_id", "uploadado_por_id", "processo_id", "stored_file_id", name="uq_documento_stored_file_scope"),)
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id = Column(String(36), nullable=False)
     user_id = Column(String(36), nullable=False)
     escritorio_id = Column(String(36), nullable=True)
     processo_id = Column(String(36), nullable=False)
+    uploadado_por_id = Column(String(36).with_variant(MYSQL_CHAR(36, charset="ascii", collation="ascii_bin"), "mysql"), nullable=True)
     nome = Column(String(255), nullable=False)
     tipo = Column(String(50), default="outro")
     url_arquivo = Column(String(1000), nullable=False)
+    stored_file_id = Column(String(36).with_variant(MYSQL_CHAR(36, charset="ascii", collation="ascii_bin"), "mysql"), nullable=True)
     status = Column(String(50), default="pendente")
     tamanho_bytes = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)

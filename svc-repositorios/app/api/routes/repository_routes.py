@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import verify_token
+from app.api.dependencies import repository_access_guard
 from app.api.schemas.repository_schema import (
     RepositorioDeleteIn,
     RepositorioGetIn,
@@ -20,13 +20,13 @@ router = APIRouter()
 
 
 @router.get("/k1/lex/repositorios")
-def list_repositorios(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def list_repositorios(payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     tenant_id = payload.get("tenant_id")
     return [repository_to_dict(item) for item in db.query(Repositorio).filter_by(tenant_id=tenant_id).all()]
 
 
 @router.post("/k1/lex/repositorios/get")
-def get_repositorio(body: RepositorioGetIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def get_repositorio(body: RepositorioGetIn, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     repository = db.query(Repositorio).filter_by(id=body.id, tenant_id=payload.get("tenant_id")).first()
     if not repository:
         raise HTTPException(404, "Repositório não encontrado")
@@ -34,7 +34,7 @@ def get_repositorio(body: RepositorioGetIn, db: Session = Depends(get_db), paylo
 
 
 @router.post("/k1/lex/repositorios", status_code=201)
-def create_repositorio(body: RepositorioIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def create_repositorio(body: RepositorioIn, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     required_fields = {
         TipoRepositorioEnum.local: (body.caminhoLocal, "caminhoLocal obrigatório para repositório local"),
         TipoRepositorioEnum.cdn: (body.url, "url obrigatória para repositório CDN"),
@@ -62,7 +62,7 @@ def create_repositorio(body: RepositorioIn, db: Session = Depends(get_db), paylo
 
 
 @router.post("/k1/lex/repositorios/update")
-def update_repositorio(body: RepositorioUpdate, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def update_repositorio(body: RepositorioUpdate, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     repository = db.query(Repositorio).filter_by(id=body.id, tenant_id=payload.get("tenant_id")).first()
     if not repository:
         raise HTTPException(404, "Repositório não encontrado")
@@ -76,7 +76,7 @@ def update_repositorio(body: RepositorioUpdate, db: Session = Depends(get_db), p
 
 
 @router.post("/k1/lex/repositorios/delete")
-def delete_repositorio(body: RepositorioDeleteIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def delete_repositorio(body: RepositorioDeleteIn, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     repository = db.query(Repositorio).filter_by(id=body.id, tenant_id=payload.get("tenant_id")).first()
     if not repository:
         raise HTTPException(404, "Repositório não encontrado")

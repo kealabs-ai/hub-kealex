@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import verify_token
+from app.api.dependencies import repository_access_guard
 from app.application.use_cases.repository_presenter import file_to_dict
 from app.application.use_cases.repository_scanner import save_uploaded_file, scan_repository
 from app.domain.entities.repository_types import TipoRepositorioEnum
@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/k1/lex/repositorios/{repo_id}/arquivos")
-def list_arquivos(repo_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def list_arquivos(repo_id: str, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     repository = db.query(Repositorio).filter_by(id=repo_id, tenant_id=payload.get("tenant_id")).first()
     if not repository:
         raise HTTPException(404, "Repositório não encontrado")
@@ -21,7 +21,7 @@ def list_arquivos(repo_id: str, db: Session = Depends(get_db), payload=Depends(v
 
 
 @router.post("/k1/lex/repositorios/{repo_id}/scan")
-async def scan_repositorio(repo_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
+async def scan_repositorio(repo_id: str, payload=Depends(repository_access_guard), db: Session = Depends(get_db)):
     repository = db.query(Repositorio).filter_by(id=repo_id, tenant_id=payload.get("tenant_id")).first()
     if not repository:
         raise HTTPException(404, "Repositório não encontrado")
@@ -36,8 +36,8 @@ async def scan_repositorio(repo_id: str, db: Session = Depends(get_db), payload=
 async def upload_arquivo(
     repo_id: str,
     file: UploadFile = File(...),
+    payload=Depends(repository_access_guard),
     db: Session = Depends(get_db),
-    payload=Depends(verify_token),
 ):
     tenant_id = payload.get("tenant_id")
     repository = db.query(Repositorio).filter_by(id=repo_id, tenant_id=tenant_id).first()

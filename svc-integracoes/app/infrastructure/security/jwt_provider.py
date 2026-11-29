@@ -12,9 +12,21 @@ from app.infrastructure.database.session import get_db
 bearer = HTTPBearer()
 
 
+def _as_datetime(value):
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return value.replace(tzinfo=None) if value.tzinfo else value
+    return value
+
+
 def verify_token(creds: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(get_db)):
     try:
         payload = jwt.decode(creds.credentials, KEALEX_SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("pre") is True:
+            raise HTTPException(403, "Token temporario restrito ao faturamento")
     except JWTError as exc:
         raise HTTPException(401, "Token inválido") from exc
     if not payload.get("tenant_id") or not payload.get("sub"):
@@ -29,7 +41,10 @@ def verify_token(creds: HTTPAuthorizationCredentials = Depends(bearer), db: Sess
     if row is None or not row["ativo"]:
         raise HTTPException(403, "Conta inativa. Regularize sua assinatura para continuar.")
     now = datetime.utcnow()
-    if row["plano"] == "trial" and (not row["trial_expires_at"] or now < row["trial_expires_at"]):
+    if row["plano"] == "trial":
+        trial_expires_at = _as_datetime(row["trial_expires_at"])
+        if not trial_expires_at or now >= trial_expires_at:
+            raise HTTPException(403, "Trial expirado. Assine um plano para continuar.")
         return payload
     if row["plano"] in {"starter", "professional", "enterprise"} and row["subscription_status"] == "active":
         if not row["subscription_expires_at"] or now < row["subscription_expires_at"]:

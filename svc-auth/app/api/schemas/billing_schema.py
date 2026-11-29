@@ -1,12 +1,5 @@
 from pydantic import BaseModel
 
-class CreditCardIn(BaseModel):
-    holderName:  str
-    number:      str
-    expiryMonth: str
-    expiryYear:  str
-    ccv:         str
-
 class HolderInfoIn(BaseModel):
     name:              str
     email:             str
@@ -27,9 +20,9 @@ class AssinarIn(BaseModel):
     plano:           str
     periodicidade:   str = "mensal"   # mensal | trimestral
     asaasCustomerId: str
-    creditCard:      CreditCardIn
-    holderInfo:      HolderInfoIn
-    remoteIp:        str
+
+    class Config:
+        extra = "forbid"
 
 class AssinarOut(BaseModel):
     subscriptionId: str
@@ -40,6 +33,7 @@ class AssinarOut(BaseModel):
     value:          float
     valorMensal:    float
     desconto:       float
+    checkoutUrl:    str | None = None
 
 class AssinarPixIn(BaseModel):
     plano:           str

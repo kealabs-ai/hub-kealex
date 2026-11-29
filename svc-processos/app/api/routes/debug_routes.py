@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from app.api.dependencies import auth_guard, verify_token
+from app.api.dependencies import verify_token
 from app.api.schemas.process_schema import ProcessoIn, ProcessoGetIn, ProcessoUpdate, ProcessoDeleteIn, FaseIn, AvancarFaseIn
 from app.application.use_cases.process_access import _scoped_process
 from app.application.use_cases.process_presenter import _enrich, _to_dict
@@ -14,11 +14,17 @@ from app.infrastructure.database.session import get_db
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+
+def _require_admin(payload=Depends(verify_token)):
+    if payload.get("role") != "admin":
+        raise HTTPException(403, "Acesso negado")
+    return payload
+
 @router.get("/k1/lex/debug/todas-fases")
-def debug_todas_fases(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def debug_todas_fases(db: Session = Depends(get_db), payload=Depends(_require_admin)):
     logger.info(f"[DEBUG_TODAS_FASES] Verificando TODAS as fases do banco")
     
-    todas_fases = db.query(Fase).all()
+    todas_fases = db.query(Fase).join(Processo, Fase.processo_id == Processo.id).filter(Processo.tenant_id == payload.get("tenant_id")).all()
     logger.info(f"[DEBUG_TODAS_FASES] Total de fases no banco: {len(todas_fases)}")
     
     fases_info = []
@@ -32,7 +38,7 @@ def debug_todas_fases(db: Session = Depends(get_db), payload=Depends(verify_toke
             "created_at": f.created_at.isoformat()
         }
         fases_info.append(info)
-        logger.debug(f"[DEBUG_TODAS_FASES] Fase: {info}")
+        logger.debug("[DEBUG_TODAS_FASES] Phase diagnostic record returned")
     
     return {
         "total_fases": len(todas_fases),
@@ -40,7 +46,7 @@ def debug_todas_fases(db: Session = Depends(get_db), payload=Depends(verify_toke
     }
 
 @router.get("/k1/lex/debug/todos-processos")
-def debug_todos_processos(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def debug_todos_processos(db: Session = Depends(get_db), payload=Depends(_require_admin)):
     logger.info(f"[DEBUG_TODOS_PROCESSOS] Verificando TODOS os processos do banco")
     tenant_id = payload.get("tenant_id")
     
@@ -61,7 +67,7 @@ def debug_todos_processos(db: Session = Depends(get_db), payload=Depends(verify_
             "updated_at": p.updated_at.isoformat()
         }
         processos_info.append(info)
-        logger.info(f"[DEBUG_TODOS_PROCESSOS] Processo: {p.numero} - Fases no banco: {fases_count}")
+        logger.debug("[DEBUG_TODOS_PROCESSOS] Process phase count checked")
     
     return {
         "tenant_id": tenant_id,
@@ -70,12 +76,12 @@ def debug_todos_processos(db: Session = Depends(get_db), payload=Depends(verify_
     }
 
 @router.get("/k1/lex/debug/status-completo")
-def debug_status_completo(db: Session = Depends(get_db), payload=Depends(verify_token)):
+def debug_status_completo(db: Session = Depends(get_db), payload=Depends(_require_admin)):
     logger.info(f"[DEBUG_STATUS_COMPLETO] Iniciando verificacao completa do sistema")
     tenant_id = payload.get("tenant_id")
     
     total_processos = db.query(Processo).filter_by(tenant_id=tenant_id).count()
-    total_fases = db.query(Fase).count()
+    total_fases = db.query(Fase).join(Processo, Fase.processo_id == Processo.id).filter(Processo.tenant_id == tenant_id).count()
     total_clientes = db.query(Cliente).filter_by(tenant_id=tenant_id).count()
     
     logger.info(f"[DEBUG_STATUS_COMPLETO] Total de processos: {total_processos}")
@@ -94,7 +100,7 @@ def debug_status_completo(db: Session = Depends(get_db), payload=Depends(verify_
                 "numero": p.numero,
                 "titulo": p.titulo
             })
-            logger.warning(f"[DEBUG_STATUS_COMPLETO] ALERTA: Processo {p.numero} SEM fases!")
+            logger.warning("[DEBUG_STATUS_COMPLETO] Process without phases count=%s", len(processos_sem_fases))
         else:
             processos_com_fases.append({
                 "id": p.id,
@@ -102,7 +108,7 @@ def debug_status_completo(db: Session = Depends(get_db), payload=Depends(verify_
                 "titulo": p.titulo,
                 "fases": fases_count
             })
-            logger.info(f"[DEBUG_STATUS_COMPLETO] Processo {p.numero} com {fases_count} fases")
+            logger.debug("[DEBUG_STATUS_COMPLETO] Process phase count checked")
     
     return {
         "tenant_id": tenant_id,

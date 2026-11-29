@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 
 class CobrancaIn(BaseModel):
@@ -12,10 +12,10 @@ class CobrancaIn(BaseModel):
 
 class CreditCardIn(BaseModel):
     holderName: str
-    number: str
+    number: SecretStr
     expiryMonth: str
     expiryYear: str
-    ccv: str
+    ccv: SecretStr
 
 
 class CreditCardHolderInfoIn(BaseModel):
@@ -33,6 +33,17 @@ class PagamentoIn(BaseModel):
     customer: str
     billingType: str
     description: Optional[str] = None
-    creditCardToken: Optional[str] = None
+    # Cartao e informado somente na pagina hospedada pelo Asaas.
+    creditCardToken: Optional[SecretStr] = None
     creditCard: Optional[CreditCardIn] = None
     creditCardHolderInfo: Optional[CreditCardHolderInfoIn] = None
+
+
+class CriarClientePagadorIn(BaseModel):
+    cobrancaId: str
+    name: str
+    email: str
+    cpfCnpj: str
+    postalCode: str
+    addressNumber: str
+    phone: Optional[str] = None

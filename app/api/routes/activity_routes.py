@@ -1,5 +1,7 @@
 from fastapi import APIRouter
 
+from app.api.dependencies import _deny_unlinked_client
+
 from app.legacy_context import (
     Activity,
     ActivityColumn,
@@ -25,13 +27,13 @@ router = APIRouter()
 
 
 @router.get("/k1/lex/activities/columns")
-def hub_list_activity_columns(payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_list_activity_columns(payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     return [_activity_column_json(row) for row in _ensure_activity_columns(db, user_id, tenant_id)]
 
 
 @router.post("/k1/lex/activities/columns", status_code=201)
-def hub_create_activity_column(body: ActivityColumnCreateIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_create_activity_column(body: ActivityColumnCreateIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     columns = _ensure_activity_columns(db, user_id, tenant_id)
     title = body.title.strip()
@@ -48,7 +50,7 @@ def hub_create_activity_column(body: ActivityColumnCreateIn, payload=Depends(ver
 
 
 @router.post("/k1/lex/activities/columns/update")
-def hub_update_activity_column(body: ActivityColumnUpdateIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_update_activity_column(body: ActivityColumnUpdateIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     row = db.query(ActivityColumn).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
@@ -73,7 +75,7 @@ def hub_update_activity_column(body: ActivityColumnUpdateIn, payload=Depends(ver
 
 
 @router.post("/k1/lex/activities/columns/delete")
-def hub_delete_activity_column(body: ActivityIdIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_delete_activity_column(body: ActivityIdIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     row = db.query(ActivityColumn).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
@@ -88,7 +90,7 @@ def hub_delete_activity_column(body: ActivityIdIn, payload=Depends(verify_token)
 
 
 @router.get("/k1/lex/activities")
-def hub_list_activities(status: str | None = None, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_list_activities(status: str | None = None, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     _ensure_activity_columns(db, user_id, tenant_id)
     query = db.query(Activity).filter(Activity.user_id == user_id, Activity.tenant_id == tenant_id)
@@ -100,7 +102,7 @@ def hub_list_activities(status: str | None = None, payload=Depends(verify_token)
 
 
 @router.post("/k1/lex/activities", status_code=201)
-def hub_create_activity(body: ActivityCreateIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_create_activity(body: ActivityCreateIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     columns = _ensure_activity_columns(db, user_id, tenant_id)
     if body.status not in {column.id for column in columns}:
@@ -121,7 +123,7 @@ def hub_create_activity(body: ActivityCreateIn, payload=Depends(verify_token), d
 
 
 @router.post("/k1/lex/activities/update")
-def hub_update_activity(body: ActivityUpdateIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_update_activity(body: ActivityUpdateIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     row = db.query(Activity).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
@@ -146,7 +148,7 @@ def hub_update_activity(body: ActivityUpdateIn, payload=Depends(verify_token), d
 
 
 @router.post("/k1/lex/activities/delete")
-def hub_delete_activity(body: ActivityIdIn, payload=Depends(verify_token), db: Session = Depends(get_db)):
+def hub_delete_activity(body: ActivityIdIn, payload=Depends(_deny_unlinked_client), db: Session = Depends(get_db)):
     user_id, tenant_id = _activity_owner(payload)
     row = db.query(Activity).filter_by(id=body.id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:

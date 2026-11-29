@@ -24,7 +24,7 @@ from app.infrastructure.database.models import *
 from app.api.schemas.schemas import *
 from app.infrastructure.database.session import *
 from app.infrastructure.security.password_hasher import _hash, _verify
-from app.infrastructure.security.jwt_provider import _make_token, verify_identity_token, verify_token
+from app.infrastructure.security.jwt_provider import _make_token, verify_identity_token, verify_checkout_token, verify_token
 from app.api.dependencies import _require_admin
 from app.application.use_cases.serialization import *
 from app.application.use_cases.activities import *
@@ -38,7 +38,9 @@ from app.application.use_cases.ai_policy import *
 
 
 # Configurar logging
-logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+for _logger_name in ('sqlalchemy.engine', 'httpx', 'httpcore', 'requests', 'urllib3'):
+    logging.getLogger(_logger_name).setLevel(logging.WARNING)
 
 # Configurações do Banco de Dados
 
