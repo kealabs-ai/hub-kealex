@@ -70,7 +70,7 @@ The Hostinger Nginx/Compose static audit is recorded in `evidence/R0-inspection.
 
 
 ## Process V1 alias update (2026-11-27)
-`svc-processos` now exposes V1 aliases for process CRUD, phase advance, client/party links and tracked-process APIs. Production Traefik routes both prefixes; Hostinger Nginx now routes both prefixes. Base Compose omits `svc-processos`; its central fallback has K1 only, so do not assume V1 works in that profile.
+`svc-processos` now exposes V1 aliases for process CRUD, phase advance, client/party links and tracked-process APIs. Production Traefik and `docker-compose.traefik.yml` route both process prefixes; Hostinger Nginx routes both prefixes. Base Compose omits `svc-processos`; its central fallback has K1 only, so do not assume V1 works in that profile. These are static declarations; the active server profile, image and host interpolation still require runtime confirmation.
 
 ### Document metadata retry contract
 Both the canonical `svc-documentos` handler and the central compatibility fallback now derive `stored_file_id` from a validated private-file URL, scope reconciliation by tenant/uploader/process, and recover the winner after the shared unique constraint rejects a concurrent duplicate. Schema compatibility depends on the two unapplied migrations documented in `MIGRATION_PLAN.md`; do not activate this code against an unmigrated existing `documentos` table.
