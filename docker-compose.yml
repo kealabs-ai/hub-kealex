@@ -314,6 +314,112 @@ services:
       - easypanel
       - kealex-internal
 
+  kealex-svc-prazos:
+    build: ./svc-prazos
+    image: kealex/svc-prazos:latest
+    container_name: kealex-svc-prazos
+    environment:
+      - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY:-${KEALEX_JWT_SECRET}}
+      - KEALEX_DB_HOST=${KEALEX_DB_HOST}
+      - KEALEX_DB_PORT=${KEALEX_DB_PORT:-3306}
+      - KEALEX_DB_NAME=${KEALEX_DB_NAME}
+      - KEALEX_DB_USER=${KEALEX_DB_USER}
+      - KEALEX_DB_PASSWORD=${KEALEX_DB_PASSWORD}
+      - KEALEX_DB_POOL_SIZE=${KEALEX_DB_POOL_SIZE:-2}
+      - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
+      - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
+      - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      - KEALEX_CORS_ALLOWED_ORIGINS=${KEALEX_CORS_ALLOWED_ORIGINS:-}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=easypanel"
+      - "traefik.http.routers.kealex-prazos.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_LEGACY_DOMAIN}`) || Host(`${KEALEX_PUBLIC_LEGACY_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/prazos`) || PathPrefix(`/k1/lex/prazos`))"
+      - "traefik.http.routers.kealex-prazos.entrypoints=https"
+      - "traefik.http.routers.kealex-prazos.tls=true"
+      - "traefik.http.routers.kealex-prazos.priority=300"
+      - "traefik.http.routers.kealex-prazos.middlewares=hubkealex-cors"
+      - "traefik.http.services.kealex-prazos.loadbalancer.server.port=8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - easypanel
+      - kealex-internal
+
+  kealex-svc-financeiro:
+    build: ./svc-financeiro
+    image: kealex/svc-financeiro:latest
+    container_name: kealex-svc-financeiro
+    environment:
+      - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY:-${KEALEX_JWT_SECRET}}
+      - KEALEX_DB_HOST=${KEALEX_DB_HOST}
+      - KEALEX_DB_PORT=${KEALEX_DB_PORT:-3306}
+      - KEALEX_DB_NAME=${KEALEX_DB_NAME}
+      - KEALEX_DB_USER=${KEALEX_DB_USER}
+      - KEALEX_DB_PASSWORD=${KEALEX_DB_PASSWORD}
+      - KEALEX_DB_POOL_SIZE=${KEALEX_DB_POOL_SIZE:-2}
+      - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
+      - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
+      - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      - KEALEX_CORS_ALLOWED_ORIGINS=${KEALEX_CORS_ALLOWED_ORIGINS:-}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=easypanel"
+      - "traefik.http.routers.kealex-financeiro.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_LEGACY_DOMAIN}`) || Host(`${KEALEX_PUBLIC_LEGACY_WWW_DOMAIN}`)) && (PathPrefix(`/v1/lex/financeiro`) || PathPrefix(`/k1/lex/financeiro`))"
+      - "traefik.http.routers.kealex-financeiro.entrypoints=https"
+      - "traefik.http.routers.kealex-financeiro.tls=true"
+      - "traefik.http.routers.kealex-financeiro.priority=300"
+      - "traefik.http.routers.kealex-financeiro.middlewares=hubkealex-cors"
+      - "traefik.http.services.kealex-financeiro.loadbalancer.server.port=8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - easypanel
+      - kealex-internal
+
+  kealex-svc-repositorios:
+    build: ./svc-repositorios
+    image: kealex/svc-repositorios:latest
+    container_name: kealex-svc-repositorios
+    environment:
+      - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY:-${KEALEX_JWT_SECRET}}
+      - KEALEX_DB_HOST=${KEALEX_DB_HOST}
+      - KEALEX_DB_PORT=${KEALEX_DB_PORT:-3306}
+      - KEALEX_DB_NAME=${KEALEX_DB_NAME}
+      - KEALEX_DB_USER=${KEALEX_DB_USER}
+      - KEALEX_DB_PASSWORD=${KEALEX_DB_PASSWORD}
+      - KEALEX_DB_POOL_SIZE=${KEALEX_DB_POOL_SIZE:-2}
+      - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
+      - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
+      - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      - KEALEX_CORS_ALLOWED_ORIGINS=${KEALEX_CORS_ALLOWED_ORIGINS:-}
+      - STORAGE_PATH=/data/repositorios
+      - MAX_UPLOAD_BYTES=${KEALEX_MAX_UPLOAD_BYTES:-104857600}
+      - GDRIVE_TOKEN=${GDRIVE_TOKEN:-}
+      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-}
+      - KEALEX_CLAMD_PORT=${KEALEX_CLAMD_PORT:-3310}
+      - KEALEX_CLAMD_TIMEOUT_SECONDS=${KEALEX_CLAMD_TIMEOUT_SECONDS:-120}
+    volumes:
+      - kealex-repository-uploads:/data/repositorios
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - kealex-internal
+
   svc-activities:
     build: ./svc-activities
     image: kealex/svc-activities:latest
@@ -592,3 +698,4 @@ networks:
 volumes:
   rabbitmq-data:
   kealex-uploads:
+  kealex-repository-uploads:
