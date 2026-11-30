@@ -16,13 +16,14 @@ Compose declarations inspected 2026-11-25; runtime health and replica state were
 | svc-cobrancas | Canonical owner for billing and legal-charge payments; protect payment data; central billing handlers remain compatibility fallback |
 | kealex-svc-configuracoes | Settings and AI policy/configuration |
 | svc-documentos | Direct-service owner for document metadata CRUD, analysis and Google Drive; shares the `documentos` table. Hostinger Nginx and the inspected Traefik profiles now explicitly route both CRUD prefixes to `svc-documentos`; the central handlers remain compatibility fallbacks. Effective gateway owner is still profile-dependent until runtime verification. |
+| svc-contratos | Contract drafts, signers, financial terms and audit/outbox API. Default Compose routes `/v1/lex/contratos` to the service; migration `20261130_criar_tabelas_contratos.sql` is authored and must be reviewed/applied before runtime use. |
 | svc-arquivos | Private bytes, tenant/user scoped upload/list/download/delete, metadata/hash and audit; SQL migration still unapplied |
 | svc-repositorios | Legacy repository/CDN/Drive index and local upload API; declared in default Compose without a public gateway route. No frontend consumer or Nginx upstream was found; ownership/reachability remain unresolved. Its upload endpoint is distinct from canonical svc-arquivos and has fail-closed ClamAV validation in source; scanner/runtime remain unverified. |
 | svc-integracoes | External integrations; mock paid providers in tests |
 | kealex-svc-auth-worker | Worker role; exact queue responsibility to verify |
 | rabbitmq | Message broker |
 
-Multiple deployment variants exist. `docker-compose.yml` declares `svc-processos`, `svc-prazos`, `svc-financeiro` and `svc-repositorios`; `docker-compose.prod.yml` declares `svc-processos`, `svc-financeiro` and `svc-prazos` (plus files, auth, clients, billing and gateway). `docker-compose.hostinger.yml` and `docker-compose.nginx.yml` have different service sets. Compose declarations do not prove a profile is deployed. `svc-repositorios` gateway ownership remains unresolved. See architecture/API_CONTRACTS.md for route/upstream mapping and conflicts.
+Multiple deployment variants exist. `docker-compose.yml` declares `svc-processos`, `svc-prazos`, `svc-financeiro`, `svc-repositorios` and `svc-contratos`; `docker-compose.prod.yml` declares `svc-processos`, `svc-financeiro` and `svc-prazos` (plus files, auth, clients, billing and gateway). `docker-compose.hostinger.yml` and `docker-compose.nginx.yml` have different service sets. Compose declarations do not prove a profile is deployed. `svc-repositorios` gateway ownership remains unresolved. See architecture/API_CONTRACTS.md for route/upstream mapping and conflicts.
 
 Canonical owner is a design designation, not proof of a single writer: the central API continues to register compatibility handlers against several service-owned shared tables. See [`OWNERSHIP_MATRIX.md`](OWNERSHIP_MATRIX.md) for the observed duplicate-writer map and remaining R0 decisions.
 

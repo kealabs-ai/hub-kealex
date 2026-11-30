@@ -1,5 +1,8 @@
 # Implementation status
 
+## Contract service Compose registration - 2026-11-30
+The default `docker-compose.yml` now declares `svc-contratos`, builds `./svc-contratos`, and routes `/v1/lex/contratos` to port 8000 for the configured API/legacy hosts. The service exposes V1 only. Its migration `svc-contratos/migrations/20261130_criar_tabelas_contratos.sql` is authored but unapplied; the service intentionally does not call `create_all()`. No database was accessed, no container was started, no migration was applied, and no deployment occurred. `git diff --check` passed. Runtime use remains gated on schema migration review/application and active-profile verification.
+
 ## Default Compose service registrations - 2026-11-30
 The default `docker-compose.yml` now declares `svc-processos`, `svc-prazos`, `svc-financeiro`, and `svc-repositorios` using their local Dockerfiles. Finance routes both V1/K1 prefixes through Traefik; repositories are containerized with a persistent upload volume and ClamAV configuration but have no public gateway route because ownership remains unresolved. Process and deadline routes were registered in prior local updates. `git diff --check` passed; no container was started, no database was accessed, no migration was applied, and nothing was published. Startup of `svc-financeiro` and `svc-repositorios` invokes SQLAlchemy `create_all`, so database startup must remain subject to the isolated schema/runtime gate. Repository uploads remain fail-closed until a ClamAV host is configured. Next: confirm the active server Compose profile and validate against isolated infrastructure before rollout.
 
