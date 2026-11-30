@@ -20,3 +20,7 @@ Eventos são escritos na mesma transação em `eventos_outbox_contrato`; um work
 SHA-256 é calculado sobre o conteúdo UTF-8 do rascunho. Geração de PDF, carimbo de tempo, link/token público, autenticação forte, provedor ICP-Brasil, worker/outbox publisher e validação CRM síncrona ainda precisam ser implementados antes de assinatura com efeito jurídico. O audit trail é append-only por convenção da aplicação; restrição de UPDATE/DELETE deve ser aplicada ao usuário de banco na evolução operacional.
 
 Configure `KEALEX_DATABASE_URL` ou `KEALEX_DB_*`, `KEALEX_JWT_SECRET` e `KEALEX_CORS_ALLOWED_ORIGINS`. Não registre conteúdo documental, credenciais ou tokens.
+
+## Falhas de banco
+
+Falhas SQLAlchemy retornam HTTP 503 com mensagem controlada. Os logs registram somente o tipo da exce��o; n�o registrar texto de exce��o, pois drivers podem incluir usu�rio e host do banco. Erros de autentica��o MySQL ainda exigem corrigir as vari�veis ou permiss�es do banco no ambiente implantado.
