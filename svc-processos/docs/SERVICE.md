@@ -70,4 +70,4 @@ The three aggregate diagnostic routes under `/k1/lex/debug` require the admin ro
 
 
 ## V1 process compatibility aliases
-The frontend continues to use K1. The service now also registers `/v1/lex/processos` aliases for process CRUD, phase advance, client/party links and tracked-process operations. Both prefixes execute the same authorization and business handlers. Hostinger Nginx and production Traefik route both to this service; base Compose does not declare `svc-processos` and keeps only central K1 compatibility.
+The frontend continues to use K1. The service also registers `/v1/lex/processos` aliases for process CRUD, phase advance, client/party links and tracked-process operations. Both prefixes execute the same authorization and business handlers. Default and production Traefik plus Hostinger Nginx route both prefixes to this service; the central API keeps K1 compatibility handlers as fallback.

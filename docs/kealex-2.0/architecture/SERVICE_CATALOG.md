@@ -9,7 +9,7 @@ Compose declarations inspected 2026-11-25; runtime health and replica state were
 | kealex-svc-usuarios | User identity/profile |
 | kealex-svc-escritorios | Office/tenant administration; semantics to confirm |
 | kealex-svc-clientes | Client CRUD/search; canonical existing registry |
-| svc-processos | Canonical owner for process CRUD, phases, process-client/party links and tracked-process snapshots/history. Hostinger and production route to it; base Compose omits it and retains central K1 compatibility handlers. Process V1 aliases are registered in the service. Shared tables remain modeled/written by the central API. |
+| svc-processos | Canonical owner for process CRUD, phases, process-client/party links and tracked-process snapshots/history. Default, Hostinger and production Compose profiles declare it and route both K1/V1 process paths to it; the central API retains K1 compatibility handlers. Process V1 aliases are registered in the service. Shared tables remain modeled/written by the central API. |
 | svc-financeiro | Canonical owner for honoraria lifecycle and dashboard. Hostinger/production route both API prefixes here; base Compose keeps central compatibility handlers. The central API still declares writers for the shared `honorarios` table. |
 | svc-prazos | Canonical owner for legal deadline lifecycle and due-window queries. Hostinger/production route both API prefixes here; base Compose keeps central compatibility handlers. The central API still declares writers for the shared `prazos` table. |
 | svc-activities | Activities; middleware omits request/response bodies and startup errors log type only |

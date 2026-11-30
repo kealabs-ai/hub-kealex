@@ -8,7 +8,7 @@
 | /v1/lex/documentos, /k1/lex/documentos | GET, POST | svc-documentos canonical in Hostinger/Traefik profiles; hubkealex fallback in base profile only for unregistered paths | Both service aliases now execute the same tenant/user/process-scoped CRUD handlers; service owner and runtime profile still require gateway validation |
 | /v1/lex/documentos/{get,by-processo,update,delete}, /k1/lex/documentos/{get,by-processo,update,delete} | POST | svc-documentos | Same scoped handlers under both prefixes; public proxy behavior remains unverified |
 | /k1/lex/documentos and compatibility subroutes | GET, POST | svc-documentos in Hostinger/base/prod static routes; central handlers remain compatibility fallbacks | Nginx and Traefik declarations route both prefixes directly in inspected profiles |
-| /k1/lex/processos... and /v1/lex/processos... | GET/POST/PATCH/PUT/DELETE | svc-processos in Hostinger/production; central K1 fallback in base | Frontend uses K1; V1 aliases now share handlers in the service. Base profile still has no V1 handler. |
+| /k1/lex/processos... and /v1/lex/processos... | GET/POST/PATCH/PUT/DELETE | svc-processos in default, Hostinger and production Compose profiles; central K1 fallback remains available if its higher-priority service route is absent | Frontend uses K1; V1 aliases share handlers in the service. |
 | /v1/lex/clientes... and /k1/lex/clientes... | GET/POST | svc-clientes | Compatibility aliases exist |
 
 Not a complete OpenAPI or consumer inventory. File API now has owner-scoped listing and process association at upload. DocumentosPage now uploads bytes to svc-arquivos, then creates the legacy documentos metadata record with /v1/lex/arquivos/{id}; download uses authenticated Axios and legacy external URLs remain supported. End-to-end validation against a deployed route is pending. Complete gateway route, auth and consumer mapping in R0 before adding endpoints.
@@ -24,7 +24,7 @@ The Nginx gateway config (`api-gateway/nginx.conf`) declares these route owners:
 | Prefixes | Configured upstream | Notes |
 |---|---|---|
 | `/v1/lex/clientes`, `/k1/lex/clientes` | `svc-clientes` | Aliases; route must exist in deployed Compose network |
-| `/k1/lex/processos`, `/v1/lex/processos` | `svc-processos` | Nginx routes both prefixes to the service; V1 aliases share handlers. Base Compose still falls back to central K1-only routes. |
+| `/k1/lex/processos`, `/v1/lex/processos` | `svc-processos` | Default and production Traefik plus Hostinger Nginx route both prefixes to the service; V1 aliases share handlers. The central API remains a K1 compatibility fallback. |
 | `/api/v1/escavador`, `/api/v1/certidoes` | `svc-integracoes` | External provider paths |
 | `/v1/lex/arquivos` | `svc-arquivos` | 100 MiB body limit in this location |
 | `/k1/lex/configuracoes`, `/k1/lex/agentes`, `/k1/lex/ia` | `svc-configuracoes` | AI/config endpoints |
@@ -70,7 +70,7 @@ The Hostinger Nginx/Compose static audit is recorded in `evidence/R0-inspection.
 
 
 ## Process V1 alias update (2026-11-27)
-`svc-processos` now exposes V1 aliases for process CRUD, phase advance, client/party links and tracked-process APIs. Production Traefik and `docker-compose.traefik.yml` route both process prefixes; Hostinger Nginx routes both prefixes. Base Compose omits `svc-processos`; its central fallback has K1 only, so do not assume V1 works in that profile. These are static declarations; the active server profile, image and host interpolation still require runtime confirmation.
+`svc-processos` exposes V1 aliases for process CRUD, phase advance, client/party links and tracked-process APIs. Default and production Traefik, `docker-compose.traefik.yml`, and Hostinger Nginx route both process prefixes. The central API remains a K1 compatibility fallback. These are static declarations; the active server profile, image and host interpolation still require runtime confirmation.
 
 ### Document metadata retry contract
 Both the canonical `svc-documentos` handler and the central compatibility fallback now derive `stored_file_id` from a validated private-file URL, scope reconciliation by tenant/uploader/process, and recover the winner after the shared unique constraint rejects a concurrent duplicate. Schema compatibility depends on the two unapplied migrations documented in `MIGRATION_PLAN.md`; do not activate this code against an unmigrated existing `documentos` table.
