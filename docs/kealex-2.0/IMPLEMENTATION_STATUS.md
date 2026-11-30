@@ -1,5 +1,8 @@
 # Implementation status
 
+## svc-contratos database error logging - 2026-11-30
+The supplied container log shows startup and `/health` succeeding, while `GET /v1/lex/contratos` fails during tenant validation because MySQL rejects the configured credentials. `svc-contratos` now handles SQLAlchemy failures with HTTP 503 and logs only the exception class, preventing driver messages from exposing database account/host details. This does not fix the server's database credentials or grants. No database was accessed, no migration was applied, and no deployment occurred. Focused tests were not run. Next: correct the deployed DB environment/account grants, then verify with an authorized isolated runtime after migration review.
+
 ## Contract service Compose registration - 2026-11-30
 The default `docker-compose.yml` now declares `svc-contratos`, builds `./svc-contratos`, and routes `/v1/lex/contratos` to port 8000 for the configured API/legacy hosts. The service exposes V1 only. Its migration `svc-contratos/migrations/20261130_criar_tabelas_contratos.sql` is authored but unapplied; the service intentionally does not call `create_all()`. No database was accessed, no container was started, no migration was applied, and no deployment occurred. `git diff --check` passed. Runtime use remains gated on schema migration review/application and active-profile verification.
 
