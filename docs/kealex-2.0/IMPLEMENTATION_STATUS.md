@@ -1,5 +1,8 @@
 # Implementation status
 
+## svc-auth worker connection option fix - 2026-12-01
+The attached worker log shows `aio_pika.connect_robust` failing before reaching RabbitMQ because `fail_fast=False` was forwarded as a boolean URL query value, which yarl rejects. The worker now uses aio-pika's documented string form `fail_fast="0"`; the existing unit assertion was aligned. No broker connection, database access, container start, or deployment was performed. `svc-auth` must be rebuilt to apply this change in the active environment.
+
 ## svc-auth RabbitMQ startup resilience - 2026-12-01
 Removed RabbitMQ health as a startup prerequisite for the `svc-auth` API in default and production Compose profiles, so broker downtime cannot keep authentication endpoints from starting. The standalone audit worker now waits/reconnects instead of exiting on its first failed broker connection. Updated `svc-auth/docs/access-audit.md`; no schema or migration changes. Validation: all 22 `svc-auth` unit tests passed; both Compose files parsed successfully and confirm the API starts independently while the worker still waits for RabbitMQ health. No database access, broker operation, or deployment was performed. Next: rebuild/restart the API and worker in the active deployment profile, then verify authentication and broker recovery there.
 

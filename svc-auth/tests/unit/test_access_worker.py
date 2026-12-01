@@ -42,7 +42,7 @@ class AccessWorkerConnectionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(_StopWorker):
                     await main()
 
-        self.assertFalse(connect.await_args.kwargs["fail_fast"])
+        self.assertEqual(connect.await_args.kwargs["fail_fast"], "0")
 
 
 if __name__ == "__main__":
