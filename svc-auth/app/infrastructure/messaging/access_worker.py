@@ -32,6 +32,7 @@ async def main() -> None:
         login=os.environ["KEALEX_RABBITMQ_USER"],
         password=os.environ["KEALEX_RABBITMQ_PASSWORD"],
         virtualhost=os.getenv("KEALEX_RABBITMQ_VHOST", "/"),
+        fail_fast=False,
     )
     async with connection:
         channel = await connection.channel()
