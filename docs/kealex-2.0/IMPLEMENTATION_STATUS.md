@@ -1,5 +1,8 @@
 # Implementation status
 
+## svc-contratos database configuration alignment - 2026-11-30
+Aligned `svc-contratos` database URL selection with `svc-processos`: complete `KEALEX_DB_*` settings take precedence, are safely composed with SQLAlchemy `URL.create`, and `KEALEX_DATABASE_URL` is parsed only as fallback. Pool settings now use the same environment variables/defaults in the default Compose service. This addresses configuration-source mismatch and special-character URL construction, but does not validate or repair the deployed password/account host grants shown in the earlier MySQL 1045 log. No database connection, migration, container start or deployment was performed. Tests were not run. Next: rebuild the contracts image and verify its effective non-secret DB host/name/source against `svc-processos`, then check connectivity in an authorized environment.
+
 ## svc-contratos database error logging - 2026-11-30
 The supplied container log shows startup and `/health` succeeding, while `GET /v1/lex/contratos` fails during tenant validation because MySQL rejects the configured credentials. `svc-contratos` now handles SQLAlchemy failures with HTTP 503 and logs only the exception class, preventing driver messages from exposing database account/host details. This does not fix the server's database credentials or grants. No database was accessed, no migration was applied, and no deployment occurred. Focused tests were not run. Next: correct the deployed DB environment/account grants, then verify with an authorized isolated runtime after migration review.
 
