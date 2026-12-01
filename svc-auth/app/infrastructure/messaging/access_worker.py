@@ -32,7 +32,9 @@ async def main() -> None:
         login=os.environ["KEALEX_RABBITMQ_USER"],
         password=os.environ["KEALEX_RABBITMQ_PASSWORD"],
         virtualhost=os.getenv("KEALEX_RABBITMQ_VHOST", "/"),
-        fail_fast=False,
+        # aio-pika 9.4.3 forwards extra options as URL query values; yarl
+        # rejects bools there, so use its documented 0/1 string encoding.
+        fail_fast="0",
     )
     async with connection:
         channel = await connection.channel()
