@@ -1,5 +1,8 @@
 # Implementation status
 
+## Local svc-auth V1 login routing - 2026-12-01
+The default Traefik Compose router matched `/v1/lex/auth/*` but stripped `/v1/lex`, forwarding `/auth/*` to `svc-auth`, whose handlers are registered under `/k1/lex/auth/*`. Replaced that strip with a Traefik path rewrite from `/v1/lex/auth/*` to `/k1/lex/auth/*`, preserving the service's existing API contract and fixing V1 auth routing (including login). No credentials were used and no database was queried. Compose/Docker runtime validation could not run because the local Docker daemon is unavailable. Recreate the local gateway and `svc-auth` containers, then confirm login returns 200; if the route reaches `svc-auth` and returns 401, verify the account in an authorized isolated environment.
+
 ## Local JWT signing-key alignment - 2026-12-01
 The default Compose profile now passes `KEALEX_SECRET_KEY` to the central API's `KEALEX_JWT_SECRET` setting, falling back to `KEALEX_JWT_SECRET` when the preferred key is unset. This matches the key precedence used by `svc-auth`, preventing local-issued JWTs from being rejected by the central API when both variables are configured differently. No application route, schema, or database was changed. Docker runtime validation was unavailable because the local Docker daemon could not be reached; no containers were restarted or deployed. Next: recreate the local central API and `svc-auth` containers with the same environment, then verify login and one authenticated endpoint.
 
