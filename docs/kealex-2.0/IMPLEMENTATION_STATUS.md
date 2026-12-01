@@ -1,5 +1,8 @@
 # Implementation status
 
+## Local JWT signing-key alignment - 2026-12-01
+The default Compose profile now passes `KEALEX_SECRET_KEY` to the central API's `KEALEX_JWT_SECRET` setting, falling back to `KEALEX_JWT_SECRET` when the preferred key is unset. This matches the key precedence used by `svc-auth`, preventing local-issued JWTs from being rejected by the central API when both variables are configured differently. No application route, schema, or database was changed. Docker runtime validation was unavailable because the local Docker daemon could not be reached; no containers were restarted or deployed. Next: recreate the local central API and `svc-auth` containers with the same environment, then verify login and one authenticated endpoint.
+
 ## svc-auth worker connection option fix - 2026-12-01
 The attached worker log shows `aio_pika.connect_robust` failing before reaching RabbitMQ because `fail_fast=False` was forwarded as a boolean URL query value, which yarl rejects. The worker now uses aio-pika's documented string form `fail_fast="0"`; the existing unit assertion was aligned. No broker connection, database access, container start, or deployment was performed. `svc-auth` must be rebuilt to apply this change in the active environment.
 
