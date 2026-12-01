@@ -23,4 +23,8 @@ Configure `KEALEX_DATABASE_URL` ou `KEALEX_DB_*`, `KEALEX_JWT_SECRET` e `KEALEX_
 
 ## Falhas de banco
 
-Falhas SQLAlchemy retornam HTTP 503 com mensagem controlada. Os logs registram somente o tipo da exce��o; n�o registrar texto de exce��o, pois drivers podem incluir usu�rio e host do banco. Erros de autentica��o MySQL ainda exigem corrigir as vari�veis ou permiss�es do banco no ambiente implantado.
+Falhas SQLAlchemy retornam HTTP 503 com mensagem controlada. Os logs registram somente o tipo da exceção; não registrar texto de exceção, pois drivers podem incluir usuário e host do banco. Erros de autenticação MySQL ainda exigem corrigir as variáveis ou permissões do banco no ambiente implantado.
+
+## Configuração da conexão
+
+A seleção segue o `svc-processos`: quando `KEALEX_DB_HOST`, `KEALEX_DB_NAME`, `KEALEX_DB_USER` e `KEALEX_DB_PASSWORD` estão configurados, esses campos têm precedência e são montados com SQLAlchemy `URL.create`, que trata caracteres especiais com segurança. `KEALEX_DATABASE_URL` é usada como fallback. Tamanho do pool, overflow e timeout usam `KEALEX_DB_POOL_SIZE`, `KEALEX_DB_MAX_OVERFLOW` e `KEALEX_DB_POOL_TIMEOUT`.
