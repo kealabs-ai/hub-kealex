@@ -14,7 +14,7 @@ engine = create_engine(
     pool_timeout=int((os.getenv("KEALEX_DB_POOL_TIMEOUT") or "10")),
 )
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
-bearer = HTTPBearer()
+bearer = HTTPBearer(auto_error=False)
 
 def get_db():
     db = SessionLocal()

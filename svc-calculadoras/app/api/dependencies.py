@@ -1,1 +1,2 @@
-from app.infrastructure.security.auth import auth_guard
+from app.infrastructure.security.auth import auth_guard, require_permission
+from app.infrastructure.security.request_context import verify_internal_service_key

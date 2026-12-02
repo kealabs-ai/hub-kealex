@@ -5,14 +5,16 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from app.infrastructure.security.request_context import RequestContextMiddleware
 
 from app.api.routes.calculation_routes import router
 
 app = FastAPI(title="svc-calculadoras", version="1.0.0")
+app.add_middleware(RequestContextMiddleware)
 origins = [value.strip() for value in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",") if value.strip()]
 if "*" in origins:
     raise RuntimeError("KEALEX_CORS_ALLOWED_ORIGINS must list explicit origins; wildcard is forbidden")
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-Correlation-Id", "X-Internal-Service-Key"], expose_headers=["X-Request-Id", "X-Correlation-Id"])
 app.include_router(router)
 
 

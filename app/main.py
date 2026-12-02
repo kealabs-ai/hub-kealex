@@ -2,6 +2,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.infrastructure.security.request_context import RequestContextMiddleware
 
 from app.legacy_context import *
 from app.api.routes.activity_routes import router as activity_router
@@ -19,6 +20,7 @@ from app.api.routes.resource_routes import router as resource_router
 from app.api.routes.system_routes import router as system_router
 
 app = FastAPI(title="HubKealex API")
+app.add_middleware(RequestContextMiddleware)
 cors_allowed_origins = [
     origin.strip()
     for origin in os.getenv("KEALEX_CORS_ALLOWED_ORIGINS", "").split(",")
@@ -31,6 +33,7 @@ app.add_middleware(
     allow_origins=cors_allowed_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-Id", "X-Correlation-Id"],
     allow_credentials=True,
 )
 

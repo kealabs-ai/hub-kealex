@@ -1,5 +1,8 @@
 # Implementation status
 
+## JWT, RBAC e contexto de requisição - 2026-12-01
+O login e o JWT HS256 mantêm claims e payloads atuais. A API central, `svc-contratos` e `svc-calculadoras` normalizam identidade/tenant/permissões em `request.state.auth`, retornam 401 para bearer ausente/inválido/expirado, incluem middleware de request/correlation ID e fornecem dependências de permissão e chave M2M. Rotas novas de contratos e calculadoras aplicam RBAC de leitura/escrita/execução; contexto de ator e correlação é salvo nos outboxes. Verificações executadas: hub 3/3, `svc-contratos` 2/2, `svc-calculadoras` 21/21 e frontend 13/13. `git diff --check` passou nos dois repositórios. O build Vite foi interrompido após permanecer sem progresso na transformação dos módulos; não houve erro TypeScript reportado antes dessa etapa. Nenhuma conexão ao banco compartilhado ou deploy foi executado. A migração dos guards próprios dos demais microserviços continua necessária para uniformidade completa.
+
 ## Local svc-auth V1 login routing - 2026-12-01
 The default Traefik Compose router matched `/v1/lex/auth/*` but stripped `/v1/lex`, forwarding `/auth/*` to `svc-auth`, whose handlers are registered under `/k1/lex/auth/*`. Replaced that strip with a Traefik path rewrite from `/v1/lex/auth/*` to `/k1/lex/auth/*`, preserving the service's existing API contract and fixing V1 auth routing (including login). No credentials were used and no database was queried. Compose/Docker runtime validation could not run because the local Docker daemon is unavailable. Recreate the local gateway and `svc-auth` containers, then confirm login returns 200; if the route reaches `svc-auth` and returns 401, verify the account in an authorized isolated environment.
 
