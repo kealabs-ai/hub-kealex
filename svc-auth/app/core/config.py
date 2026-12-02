@@ -29,4 +29,5 @@ if not KEALEX_SECRET_KEY:
     raise RuntimeError("KEALEX_SECRET_KEY ou KEALEX_JWT_SECRET precisa estar configurada no ambiente")
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_MINUTES = 60 * 8
+REFRESH_TOKEN_EXPIRE_DAYS = 30
 TRIAL_DAYS = 7

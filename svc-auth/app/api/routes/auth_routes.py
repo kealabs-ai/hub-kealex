@@ -1,22 +1,36 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import uuid
-from jose import jwt
-from app.core.config import KEALEX_SECRET_KEY, ALGORITHM, TRIAL_DAYS
+from jose import JWTError, jwt
+from app.core.config import KEALEX_SECRET_KEY, ALGORITHM, REFRESH_TOKEN_EXPIRE_DAYS, TRIAL_DAYS
 from app.infrastructure.database.models.auth_models import Usuario, Tenant, Escritorio, RoleEnum
 from app.infrastructure.database.session import get_db
 from app.infrastructure.security.bcrypt_hasher import hash_password, verify_password
-from app.infrastructure.security.jwt_provider import create_access_token, verify_token
+from app.infrastructure.security.jwt_provider import create_access_token, create_refresh_token, verify_token
 from app.api.dependencies import require_active_trial
 from app.api.schemas.auth_schema import LoginIn, RegisterIn, PreRegisterIn, PreRegisterOut
 from app.api.schemas.user_schema import AuthUser
 from app.core.normalization import digits
 
 router = APIRouter()
+REFRESH_COOKIE_NAME = "kealex_refresh_token"
+REFRESH_COOKIE_PATH = "/k1/lex/auth"
+
+
+def _set_refresh_cookie(response: Response, user: Usuario) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=create_refresh_token(user),
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path=REFRESH_COOKIE_PATH,
+    )
 
 @router.post("/k1/lex/auth/register", response_model=AuthUser, status_code=201)
-def register(body: RegisterIn, db: Session = Depends(get_db)):
+def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)):
     cpf_cnpj = digits(body.cpfCnpj)
     if not cpf_cnpj or len(cpf_cnpj) not in (11, 14):
         raise HTTPException(400, "Informe um CPF ou CNPJ válido.")
@@ -85,6 +99,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 
     print("[REGISTER] Trial tenant created")
 
+    _set_refresh_cookie(response, user)
     return AuthUser(
         id=user.id,
         nome=user.nome,
@@ -106,7 +121,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 
 
 @router.post("/k1/lex/auth/login", response_model=AuthUser)
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
     user = db.query(Usuario).filter_by(email=body.email, ativo=True).first()
     if not user or not verify_password(body.senha, user.senha_hash):
         raise HTTPException(401, "Credenciais inválidas")
@@ -115,6 +130,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 
     # Contas com trial vencido ainda podem autenticar para acessar a area de cobranca.
 
+    _set_refresh_cookie(response, user)
     return AuthUser(
         id=user.id,
         nome=user.nome,
@@ -135,6 +151,62 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     )
 
 # ── Pre-registro (fluxo de assinatura) ───────────────────────────────────────
+
+@router.post("/k1/lex/auth/refresh", response_model=AuthUser)
+def refresh_session(
+    response: Response,
+    db: Session = Depends(get_db),
+    refresh_token: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),
+):
+    if not refresh_token:
+        raise HTTPException(401, "Sessao ausente ou expirada")
+
+    try:
+        payload = jwt.decode(refresh_token, KEALEX_SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        raise HTTPException(401, "Sessao invalida ou expirada")
+
+    if payload.get("token_type") != "refresh":
+        raise HTTPException(401, "Token de renovacao invalido")
+
+    user = db.query(Usuario).filter_by(
+        id=payload.get("sub"), tenant_id=payload.get("tenant_id"), ativo=True
+    ).first()
+    tenant = db.query(Tenant).filter_by(id=user.tenant_id).first() if user else None
+    if not user or not tenant:
+        raise HTTPException(401, "Sessao invalida")
+
+    _set_refresh_cookie(response, user)
+    return AuthUser(
+        id=user.id,
+        nome=user.nome,
+        email=user.email,
+        role=user.role,
+        tenantId=tenant.id,
+        accessToken=create_access_token(user),
+        plano=tenant.plano,
+        subscriptionStatus=tenant.subscription_status,
+        tenantAtivo=tenant.ativo,
+        trialStartedAt=tenant.trial_started_at.isoformat() if tenant.trial_started_at else None,
+        trialExpiresAt=tenant.trial_expires_at.isoformat() if tenant.trial_expires_at else None,
+        subscriptionExpiresAt=tenant.subscription_expires_at.isoformat() + "Z" if tenant.subscription_expires_at else None,
+        escritorioId=getattr(user, "escritorio_id", None),
+        codigoEscritorio=getattr(user, "codigo", None),
+        escritorioNome=(db.query(Escritorio.nome).filter_by(id=user.escritorio_id, tenant_id=user.tenant_id).scalar() if user.escritorio_id else None),
+        modalidade="escritorio" if user.escritorio_id else "autonomo",
+    )
+
+
+@router.post("/k1/lex/auth/logout", status_code=204)
+def logout(response: Response):
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=REFRESH_COOKIE_PATH,
+        secure=True,
+        httponly=True,
+        samesite="none",
+    )
+
 
 @router.post("/k1/lex/auth/pre-register", response_model=PreRegisterOut, status_code=201)
 def pre_register(body: PreRegisterIn, db: Session = Depends(get_db)):
