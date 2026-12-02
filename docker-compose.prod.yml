@@ -565,10 +565,62 @@ services:
       retries: 3
       start_period: 40s
 
+  hubkealex:
+    build: .
+    image: kealex/hubkealex:latest
+    environment:
+      - KEALEX_DB_HOST=$KEALEX_DB_HOST
+      - KEALEX_DB_PORT=$KEALEX_DB_PORT
+      - KEALEX_DB_NAME=$KEALEX_DB_NAME
+      - KEALEX_DB_USER=$KEALEX_DB_USER
+      - KEALEX_DB_PASSWORD=$KEALEX_DB_PASSWORD
+      - KEALEX_DB_POOL_SIZE=$KEALEX_DB_POOL_SIZE
+      - KEALEX_DB_MAX_OVERFLOW=$KEALEX_DB_MAX_OVERFLOW
+      - KEALEX_DB_POOL_TIMEOUT=$KEALEX_DB_POOL_TIMEOUT
+      - KEALEX_DATABASE_URL=$KEALEX_DATABASE_URL
+      - KEALEX_SECRET_KEY=$KEALEX_SECRET_KEY
+      - KEALEX_JWT_SECRET=$KEALEX_JWT_SECRET
+      - KEALEX_CORS_ALLOWED_ORIGINS=$KEALEX_CORS_ALLOWED_ORIGINS
+      - KEALEX_ASAAS_API_KEY=$KEALEX_ASAAS_API_KEY
+      - KEALEX_ASAAS_BASE_URL=$KEALEX_ASAAS_BASE_URL
+      - KEALEX_ASAAS_WEBHOOK_TOKEN=$KEALEX_ASAAS_WEBHOOK_TOKEN
+      - KEALEX_GEMINI_API_KEY=$KEALEX_GEMINI_API_KEY
+      - KEALEX_OPENAI_API_KEY=$KEALEX_OPENAI_API_KEY
+      - KEALEX_GROQ_API_KEY=$KEALEX_GROQ_API_KEY
+      - KEALEX_ANTHROPIC_API_KEY=$KEALEX_ANTHROPIC_API_KEY
+      - KEALEX_CEREBRAS_API_KEY=$KEALEX_CEREBRAS_API_KEY
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=easypanel"
+      - "traefik.http.routers.kealex-legacy-resources.rule=(Host(`$KEALEX_PUBLIC_API_HOST`) || Host(`$KEALEX_PUBLIC_ROOT_DOMAIN`) || Host(`$KEALEX_PUBLIC_WWW_DOMAIN`)) && (PathPrefix(`/k1/lex/intimacoes`) || PathPrefix(`/api/v1/certificates`))"
+      - "traefik.http.routers.kealex-legacy-resources.entrypoints=https"
+      - "traefik.http.routers.kealex-legacy-resources.tls=true"
+      - "traefik.http.routers.kealex-legacy-resources.service=kealex-legacy-resources"
+      - "traefik.http.services.kealex-legacy-resources.loadbalancer.server.port=8000"
+      - "traefik.http.routers.kealex-legacy-resources.middlewares=kealex-legacy-cors"
+      - "traefik.http.routers.kealex-legacy-resources.priority=250"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.accesscontrolalloworiginlist=$KEALEX_CORS_ALLOWED_ORIGINS"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE,OPTIONS"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.accesscontrolallowheaders=*"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.accesscontrolmaxage=3600"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.accesscontrolallowcredentials=true"
+      - "traefik.http.middlewares.kealex-legacy-cors.headers.addvaryheader=true"
+    networks:
+      - easypanel
+      - kealex-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/k1/lex/health\")' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
   kealex-api-gateway:
     build: ./api-gateway
     image: kealex/api-gateway:latest
     depends_on:
+      - hubkealex
       - kealex-svc-auth
       - kealex-svc-configuracoes
       - kealex-svc-documentos
