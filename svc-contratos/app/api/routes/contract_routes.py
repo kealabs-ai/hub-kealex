@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import auth_guard
+from app.api.dependencies import require_permission
 from app.api.schemas.contracts import ContractCreate
 from app.infrastructure.database.models import Contract, ContractFinancialTerms, ContractOutboxEvent, ContractSigner, SignatureEvent
 from app.infrastructure.database.session import get_db
@@ -29,13 +29,13 @@ def _get_contract(db: Session, contract_id: str, tenant_id: str):
 
 
 @router.get("")
-def list_contracts(db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def list_contracts(db: Session = Depends(get_db), payload=Depends(require_permission("contratos:read"))):
     contracts = db.query(Contract).filter_by(tenant_id=payload["tenant_id"]).order_by(Contract.created_at.desc()).limit(500).all()
     return [_serialize(item, db.query(ContractSigner).filter_by(tenant_id=payload["tenant_id"], contract_id=item.id).all()) for item in contracts]
 
 
 @router.post("", status_code=201)
-def create_contract(body: ContractCreate, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def create_contract(body: ContractCreate, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(require_permission("contratos:write"))):
     tenant_id = payload["tenant_id"]
     client_conditions = ["id = :client_id", "tenant_id = :tenant_id"]
     client_params = {"client_id": body.client_id, "tenant_id": tenant_id}
@@ -75,15 +75,15 @@ def create_contract(body: ContractCreate, request: Request, idempotency_key: str
     if body.financial_terms and body.kind in {"CONTRATO_HONORARIOS", "ADITIVO"}:
         terms = body.financial_terms
         db.add(ContractFinancialTerms(tenant_id=tenant_id, contract_id=contract.id, fixed_cents=terms.get("fixed_cents"), entry_cents=terms.get("entry_cents"), installments=terms.get("installments"), first_due_date=terms.get("first_due_date"), success_percent=str(terms.get("success_percent")) if terms.get("success_percent") is not None else None, recurrence=terms.get("recurrence"), cost_center_id=terms.get("cost_center_id")))
-    db.add(SignatureEvent(tenant_id=tenant_id, contract_id=contract.id, event_type="contract.created", ip_address=request.client.host if request.client else None, user_agent=request.headers.get("user-agent", "")[:500], document_sha256=contract.original_sha256, evidence={"version": 1}))
+    db.add(SignatureEvent(tenant_id=tenant_id, contract_id=contract.id, event_type="contract.created", ip_address=request.client.host if request.client else None, user_agent=request.headers.get("user-agent", "")[:500], document_sha256=contract.original_sha256, evidence={"version": 1, "actor_user_id": payload["sub"], "request_id": request.state.request_id, "correlation_id": request.state.correlation_id}))
     outbox_key = f"create:{idempotency_key}" if idempotency_key else f"created:{contract.id}"
-    db.add(ContractOutboxEvent(tenant_id=tenant_id, aggregate_id=contract.id, event_type="contract.created", idempotency_key=outbox_key, payload={"contract_id": contract.id, "client_id": body.client_id, "kind": body.kind, "version": 1}))
+    db.add(ContractOutboxEvent(tenant_id=tenant_id, aggregate_id=contract.id, event_type="contract.created", idempotency_key=outbox_key, payload={"contract_id": contract.id, "tenant_id": tenant_id, "actor_user_id": payload["sub"], "request_id": request.state.request_id, "correlation_id": request.state.correlation_id, "client_id": body.client_id, "kind": body.kind, "version": 1}))
     db.commit()
     return _serialize(contract, db.query(ContractSigner).filter_by(tenant_id=tenant_id, contract_id=contract.id).all())
 
 
 @router.post("/{contract_id}/send")
-def send_contract(contract_id: str, request: Request, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def send_contract(contract_id: str, request: Request, db: Session = Depends(get_db), payload=Depends(require_permission("contratos:write"))):
     contract = _get_contract(db, contract_id, payload["tenant_id"])
     if contract.status != "rascunho":
         raise HTTPException(409, "Somente rascunhos podem ser enviados")
@@ -100,7 +100,7 @@ def send_contract(contract_id: str, request: Request, db: Session = Depends(get_
 
 
 @router.post("/{contract_id}/versions")
-def create_version(contract_id: str, body: dict, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def create_version(contract_id: str, body: dict, db: Session = Depends(get_db), payload=Depends(require_permission("contratos:write"))):
     contract = _get_contract(db, contract_id, payload["tenant_id"])
     if contract.status != "rascunho":
         raise HTTPException(409, "Documento bloqueado após início das assinaturas")
@@ -116,6 +116,6 @@ def create_version(contract_id: str, body: dict, db: Session = Depends(get_db), 
 
 
 @router.get("/{contract_id}/audit")
-def audit_trail(contract_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def audit_trail(contract_id: str, db: Session = Depends(get_db), payload=Depends(require_permission("contratos:read"))):
     _get_contract(db, contract_id, payload["tenant_id"])
     return [{"event_type": event.event_type, "occurred_at": event.occurred_at.isoformat(), "ip_address": event.ip_address, "user_agent": event.user_agent, "document_sha256": event.document_sha256, "evidence": event.evidence} for event in db.query(SignatureEvent).filter_by(tenant_id=payload["tenant_id"], contract_id=contract_id).order_by(SignatureEvent.occurred_at.asc()).all()]

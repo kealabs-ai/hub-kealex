@@ -3,11 +3,11 @@ import json
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import auth_guard
+from app.api.dependencies import require_permission
 from app.api.schemas.calculations import CalculationComposition, CalculationRequest, ParameterSetCreate
 from app.application.use_cases.calculator import calculate_snapshot, consolidate_memories
 from app.domain.engines.calculation_engine import CalculationInputError, ENGINE_VERSION
@@ -70,7 +70,7 @@ def _memory_dict(row: CalculationMemory):
 
 @router.post("/v1/lex/calculadoras/preview")
 @router.post("/k1/lex/calculadoras/preview")
-def preview(body: CalculationRequest, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def preview(body: CalculationRequest, db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:execute"))):
     params, table_snapshot = _effective_parameters(db, body, payload["tenant_id"])
     try:
         snapshot = calculate_snapshot(body.tipo, params, table_snapshot)
@@ -81,7 +81,7 @@ def preview(body: CalculationRequest, db: Session = Depends(get_db), payload=Dep
 
 @router.post("/v1/lex/calculadoras/calculos", status_code=201)
 @router.post("/k1/lex/calculadoras/calculos", status_code=201)
-def create_calculation(body: CalculationRequest, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def create_calculation(body: CalculationRequest, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:execute"))):
     tenant_id = payload["tenant_id"]
     if idempotency_key is not None and (not idempotency_key.strip() or len(idempotency_key) > 100):
         raise HTTPException(422, "Idempotency-Key deve conter de 1 a 100 caracteres")
@@ -109,7 +109,9 @@ def create_calculation(body: CalculationRequest, idempotency_key: str | None = H
     db.add(row)
     db.add(CalculationOutboxEvent(tenant_id=tenant_id, memory_id=memory_id, event_type="calculation.memory.created",
                                   idempotency_key=outbox_key,
-                                  payload={"memory_id": memory_id, "tenant_id": tenant_id, "process_id": body.processo_id,
+                                  payload={"memory_id": memory_id, "tenant_id": tenant_id, "actor_user_id": payload["sub"],
+                                           "request_id": request.state.request_id, "correlation_id": request.state.correlation_id,
+                                           "process_id": body.processo_id,
                                            "client_id": client_id, "type": body.tipo, "engine_version": ENGINE_VERSION,
                                            "result_cents": result.get("valor_centavos")}))
     db.commit()
@@ -119,7 +121,7 @@ def create_calculation(body: CalculationRequest, idempotency_key: str | None = H
 
 @router.post("/v1/lex/calculadoras/calculos/consolidar", status_code=201)
 @router.post("/k1/lex/calculadoras/calculos/consolidar", status_code=201)
-def consolidate_calculations(body: CalculationComposition, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def consolidate_calculations(body: CalculationComposition, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:execute"))):
     tenant_id = payload["tenant_id"]
     if idempotency_key and (not idempotency_key.strip() or len(idempotency_key) > 100):
         raise HTTPException(422, "Idempotency-Key deve conter de 1 a 100 caracteres")
@@ -162,6 +164,8 @@ def consolidate_calculations(body: CalculationComposition, idempotency_key: str 
     db.add(row)
     db.add(CalculationOutboxEvent(tenant_id=tenant_id, memory_id=memory_id, event_type="calculation.memory.consolidated",
                                   idempotency_key=outbox_key, payload={"memory_id": memory_id, "tenant_id": tenant_id,
+                                  "actor_user_id": payload["sub"], "request_id": request.state.request_id,
+                                  "correlation_id": request.state.correlation_id,
                                   "process_id": process_id, "client_id": client_id, "type": "CALCULO_CONSOLIDADO",
                                   "component_memories": body.memorias_ids, "result_cents": total}))
     db.commit()
@@ -171,7 +175,7 @@ def consolidate_calculations(body: CalculationComposition, idempotency_key: str 
 
 @router.get("/v1/lex/calculadoras/calculos")
 @router.get("/k1/lex/calculadoras/calculos")
-def list_calculations(processo_id: str | None = None, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def list_calculations(processo_id: str | None = None, db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:read"))):
     query = db.query(CalculationMemory).filter_by(tenant_id=payload["tenant_id"])
     if processo_id:
         query = query.filter_by(process_id=processo_id)
@@ -180,7 +184,7 @@ def list_calculations(processo_id: str | None = None, db: Session = Depends(get_
 
 @router.get("/v1/lex/calculadoras/calculos/{memory_id}")
 @router.get("/k1/lex/calculadoras/calculos/{memory_id}")
-def get_calculation(memory_id: str, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def get_calculation(memory_id: str, db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:read"))):
     row = db.query(CalculationMemory).filter_by(id=memory_id, tenant_id=payload["tenant_id"]).first()
     if not row:
         raise HTTPException(404, "Memória de cálculo não encontrada")
@@ -189,7 +193,7 @@ def get_calculation(memory_id: str, db: Session = Depends(get_db), payload=Depen
 
 @router.get("/v1/lex/calculadoras/parametros")
 @router.get("/k1/lex/calculadoras/parametros")
-def list_parameter_sets(tipo: str | None = None, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def list_parameter_sets(tipo: str | None = None, db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:read"))):
     query = db.query(CalculationParameterSet).filter_by(tenant_id=payload["tenant_id"])
     if tipo:
         query = query.filter_by(calculator_type=tipo)
@@ -201,7 +205,7 @@ def list_parameter_sets(tipo: str | None = None, db: Session = Depends(get_db), 
 
 @router.post("/v1/lex/calculadoras/parametros", status_code=201)
 @router.post("/k1/lex/calculadoras/parametros", status_code=201)
-def create_parameter_set(body: ParameterSetCreate, db: Session = Depends(get_db), payload=Depends(auth_guard)):
+def create_parameter_set(body: ParameterSetCreate, db: Session = Depends(get_db), payload=Depends(require_permission("calculadoras:write"))):
     try:
         start = date.fromisoformat(body.vigencia_inicio)
         end = date.fromisoformat(body.vigencia_fim) if body.vigencia_fim else None
