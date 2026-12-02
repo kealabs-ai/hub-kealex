@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
-from app.core.config import ALGORITHM, KEALEX_SECRET_KEY, TOKEN_EXPIRE_MINUTES
+from app.core.config import ALGORITHM, KEALEX_SECRET_KEY, REFRESH_TOKEN_EXPIRE_DAYS, TOKEN_EXPIRE_MINUTES
 from app.infrastructure.database.models.auth_models import Usuario
 
 bearer = HTTPBearer()
@@ -14,6 +14,15 @@ def create_access_token(user: Usuario) -> str:
         KEALEX_SECRET_KEY,
         ALGORITHM,
     )
+
+def create_refresh_token(user: Usuario) -> str:
+    expiration = datetime.utcnow() + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    return jwt.encode(
+        {"sub": user.id, "tenant_id": user.tenant_id, "token_type": "refresh", "exp": expiration},
+        KEALEX_SECRET_KEY,
+        ALGORITHM,
+    )
+
 
 def verify_checkout_token(creds: HTTPAuthorizationCredentials = Depends(bearer)):
     try:
