@@ -276,6 +276,44 @@ services:
       retries: 3
       start_period: 40s
 
+  kealex-svc-credit:
+    build: ./svc-credit
+    image: kealex/svc-credit:latest
+    container_name: kealex-svc-credit
+    environment:
+      - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY:-${KEALEX_JWT_SECRET}}
+      - KEALEX_DB_HOST=${KEALEX_DB_HOST}
+      - KEALEX_DB_PORT=${KEALEX_DB_PORT:-3306}
+      - KEALEX_DB_NAME=${KEALEX_DB_NAME}
+      - KEALEX_DB_USER=${KEALEX_DB_USER}
+      - KEALEX_DB_PASSWORD=${KEALEX_DB_PASSWORD}
+      - KEALEX_DB_POOL_SIZE=${KEALEX_DB_POOL_SIZE:-2}
+      - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
+      - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
+      - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      - KEALEX_CORS_ALLOWED_ORIGINS=${KEALEX_CORS_ALLOWED_ORIGINS:-}
+      - KEALEX_ASAAS_BASE_URL=${KEALEX_ASAAS_BASE_URL:-}
+      - KEALEX_ASAAS_API_KEY=${KEALEX_ASAAS_API_KEY:-}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=easypanel"
+      - "traefik.http.routers.kealex-credit.rule=(Host(`${KEALEX_PUBLIC_API_HOST}`) || Host(`${KEALEX_PUBLIC_LEGACY_DOMAIN}`) || Host(`${KEALEX_PUBLIC_LEGACY_WWW_DOMAIN}`)) && PathPrefix(`/k1/lex/kea-store`)"
+      - "traefik.http.routers.kealex-credit.entrypoints=https"
+      - "traefik.http.routers.kealex-credit.tls=true"
+      - "traefik.http.routers.kealex-credit.priority=300"
+      - "traefik.http.routers.kealex-credit.middlewares=hubkealex-cors"
+      - "traefik.http.services.kealex-credit.loadbalancer.server.port=8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - easypanel
+      - kealex-internal
+
   kealex-svc-processos:
     build: ./svc-processos
     image: kealex/svc-processos:latest

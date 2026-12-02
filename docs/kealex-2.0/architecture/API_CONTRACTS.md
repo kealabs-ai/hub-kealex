@@ -13,6 +13,7 @@
 | /k1/lex/financeiro... and /v1/lex/financeiro... | GET/POST/PATCH/PUT/DELETE | svc-financeiro in default, Hostinger and production Compose profiles; central compatibility handlers remain available as fallback | V1 and K1 aliases share authorization and response behavior in the service. |
 | /v1/lex/contratos... | GET, POST | svc-contratos | V1-only service route; apply `svc-contratos/migrations/20261130_criar_tabelas_contratos.sql` through the reviewed migration process before runtime use. |
 | /v1/lex/clientes... and /k1/lex/clientes... | GET/POST | svc-clientes | Compatibility aliases exist |
+| /k1/lex/kea-store/carteira, /pacotes, /recargas, /recargas/{id} | GET/POST | svc-credit in default Compose; central API no longer registers these HTTP routes | JWT and active-tenant checks; recharge POST retains `Idempotency-Key`; shared schema/migration unchanged. Hub webhook and certificate credit operations remain internal legacy consumers. |
 
 Not a complete OpenAPI or consumer inventory. File API now has owner-scoped listing and process association at upload. DocumentosPage now uploads bytes to svc-arquivos, then creates the legacy documentos metadata record with /v1/lex/arquivos/{id}; download uses authenticated Axios and legacy external URLs remain supported. End-to-end validation against a deployed route is pending. Complete gateway route, auth and consumer mapping in R0 before adding endpoints.
 
