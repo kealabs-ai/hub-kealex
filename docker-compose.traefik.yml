@@ -74,6 +74,11 @@ services:
       - "traefik.http.routers.kealex-documentos.tls=true"
       - "traefik.http.routers.kealex-documentos.middlewares=kealex-strip,kealex-cors"
       - "traefik.http.services.kealex-documentos.loadbalancer.server.port=8000"
+      - "traefik.http.routers.kealex-google-drive.rule=Host(`${KEALEX_PUBLIC_API_HOST}`) && PathPrefix(`/api/v1/integrations/google`)"
+      - "traefik.http.routers.kealex-google-drive.entrypoints=websecure"
+      - "traefik.http.routers.kealex-google-drive.tls=true"
+      - "traefik.http.routers.kealex-google-drive.service=kealex-documentos"
+      - "traefik.http.routers.kealex-google-drive.middlewares=kealex-cors"
     networks:
       - easypanel
     restart: unless-stopped
