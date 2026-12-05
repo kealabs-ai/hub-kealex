@@ -20,7 +20,18 @@ app.include_router(router)
 
 @app.exception_handler(SQLAlchemyError)
 async def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
-    logging.getLogger("svc-calculadoras").error("Database operation failed error_type=%s", type(exc).__name__)
+    original_error = getattr(exc, "orig", None)
+    driver_code = getattr(original_error, "errno", None)
+    if not isinstance(driver_code, int):
+        args = getattr(original_error, "args", ())
+        driver_code = args[0] if args and isinstance(args[0], int) else None
+    sql_state = getattr(original_error, "sqlstate", None) or getattr(original_error, "pgcode", None)
+    if not isinstance(sql_state, str) or len(sql_state) > 5 or not sql_state.isalnum():
+        sql_state = None
+    logging.getLogger("svc-calculadoras").error(
+        "Database operation failed error_type=%s driver_code=%s sql_state=%s",
+        type(exc).__name__, driver_code, sql_state,
+    )
     return JSONResponse(status_code=503, content={"detail": "Banco de dados temporariamente indisponível"})
 
 
