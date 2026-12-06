@@ -1,4 +1,4 @@
-# Ownership matrix ? legal journey (R0 static review, 2026-11-27)
+﻿# Ownership matrix ? legal journey (R0 static review, 2026-11-27)
 
 ## Method and limits
 
@@ -23,7 +23,7 @@ Compared frontend API clients/hooks with FastAPI route declarations, service ORM
 | Intimations | `/v1/lex/intimacoes` and `/k1/lex/intimacoes` list/create/update/delete | `svc-intimacoes`; `intimacoes` (shared), reads `processos` for lawyer ownership | Default, Hostinger, production and Nginx Compose profiles route both prefixes to the service. Central handlers remain compatibility fallback. Frontend uses V1; audiences remain central. | Shared schema and legacy behavior are retained. Active gateway and database schema/runtime remain unverified. |
 | Legal charges and payment | `/k1/lex/cobrancas` lifecycle; `/v1/lex/cobrancas/pagamento` and `/pagador` | `svc-cobrancas`; `cobrancas`, `historico_cobrancas`, `asaas_webhook_events` | Base/production Traefik and Hostinger Nginx route both prefixes to service; central billing aliases remain. Provider calls are mocked in current payer/checkout tests. | Canonical billing owner is designated, but central compatibility writes remain; sandbox return/webhook and schema gates remain open. |
 | Activities | `/k1/lex/activities` and `/columns` CRUD | `svc-activities`; `activities`, `activity_columns`, `activity_status_history` | Hostinger Nginx and Traefik route directly to service. Central K1 handlers remain and use shared `activities`/`activity_columns` tables. Frontend also has a fixed API-host fallback if `KEALEX_API_BASE_URL` is unset. | Duplicate writer and frontend environment ownership need explicit review; no browser/gateway runtime test. |
-| Hearings and notices | `/k1/lex/audiencias`; `/k1/lex/intimacoes` (legacy root aliases retained) GET/POST/PATCH/DELETE | `hubkealex`; `audiencias`, `intimacoes` | Nginx unmatched paths use central fallback; central routes register these contracts. | No dedicated domain service is declared; process association and legal-event acceptance require review. |
+| Hearings | `/v1/lex/audiencias` and `/k1/lex/audiencias` GET/POST; `/audiencias/update` and `/audiencias/delete` POST | `svc-audiencia`; `audiencias`, reads `processos` for lawyer ownership | Default, Hostinger, production and Nginx Compose profiles route both prefixes to the service. Central handlers remain compatibility fallback. Frontend uses V1. | Existing legacy mutation paths and payloads retained; active gateway/database runtime remain unverified. |
 | External court search | `/api/v1/escavador/...`; DataJud via `/v1/lex/usuarios/consultas/datajud` | `svc-integracoes` for Escavador; `svc-usuarios` for DataJud | Hostinger Nginx routes Escavador to integrations; DataJud is V1 users path. Tracked-process service calls integrations internally. | Paid-provider calls remain mocked; production credentials/rates and user confirmation are not verified here. |
 
 ## Shared-table writer overlap observed

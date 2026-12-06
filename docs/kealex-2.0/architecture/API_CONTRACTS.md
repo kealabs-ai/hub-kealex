@@ -1,4 +1,4 @@
-# API contracts â€” initial inventory
+﻿# API contracts â€” initial inventory
 
 | Path | Methods | Owner | Observed behavior |
 |---|---|---|---|
@@ -10,6 +10,7 @@
 | /k1/lex/documentos and compatibility subroutes | GET, POST | svc-documentos in Hostinger/base/prod static routes; central handlers remain compatibility fallbacks | Nginx and Traefik declarations route both prefixes directly in inspected profiles |
 | /k1/lex/processos... and /v1/lex/processos... | GET/POST/PATCH/PUT/DELETE | svc-processos in default, Hostinger and production Compose profiles; central K1 fallback remains available if its higher-priority service route is absent | Frontend uses K1; V1 aliases share handlers in the service. |
 | /k1/lex/prazos... and /v1/lex/prazos... | GET/POST/PATCH/PUT/DELETE | svc-prazos in default, Hostinger and production Compose profiles; central compatibility handlers remain available as fallback | V1 and K1 aliases share authorization and response behavior in the service. |
+| /v1/lex/audiencias... and /k1/lex/audiencias...; `/audiencias/update`, `/audiencias/delete` | GET/POST | svc-audiencia in default, Hostinger, production and Nginx Compose profiles; central compatibility handlers remain available as fallback | Same camelCase payload/response contract, JWT and active-tenant checks, lawyer row/process scope; update and delete remain POST operations. Frontend uses V1. |
 | /v1/lex/intimacoes... and /k1/lex/intimacoes... | GET/POST/PATCH/DELETE | svc-intimacoes in default, Hostinger, production and Nginx Compose profiles; central compatibility handlers remain available as fallback | Same camelCase payload/response contract, JWT and active-tenant checks, and lawyer row/process scope on both aliases; frontend uses V1. |
 | /k1/lex/financeiro... and /v1/lex/financeiro... | GET/POST/PATCH/PUT/DELETE | svc-financeiro in default, Hostinger and production Compose profiles; central compatibility handlers remain available as fallback | V1 and K1 aliases share authorization and response behavior in the service. |
 | /v1/lex/contratos... | GET, POST | svc-contratos | V1-only service route; apply `svc-contratos/migrations/20261130_criar_tabelas_contratos.sql` through the reviewed migration process before runtime use. |
@@ -30,6 +31,7 @@ The Nginx gateway config (`api-gateway/nginx.conf`) declares these route owners:
 |---|---|---|
 | `/v1/lex/clientes`, `/k1/lex/clientes` | `svc-clientes` | Aliases; route must exist in deployed Compose network |
 | `/k1/lex/processos`, `/v1/lex/processos` | `svc-processos` | Default and production Traefik plus Hostinger Nginx route both prefixes to the service; V1 aliases share handlers. The central API remains a K1 compatibility fallback. |
+| `/v1/lex/audiencias`, `/k1/lex/audiencias` | `svc-audiencia` | Both aliases route to the service; legacy POST `/update` and `/delete` subroutes are preserved. |
 | `/v1/lex/intimacoes`, `/k1/lex/intimacoes` | `svc-intimacoes` | Both aliases are configured in Nginx and Traefik Compose profiles; active public routing still requires runtime confirmation. |
 | `/api/v1/escavador`, `/api/v1/certidoes` | `svc-integracoes` | External provider paths |
 | `/v1/lex/arquivos` | `svc-arquivos` | 100 MiB body limit in this location |

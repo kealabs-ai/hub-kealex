@@ -1,4 +1,8 @@
-# Implementation status
+﻿# Implementation status
+
+## svc-audiencia HTTP extraction - 2026-12-06
+Implemented the standalone FastAPI service for hearing list/create/update/delete while preserving the existing camelCase contract and legacy POST `/update` and `/delete` operations. The frontend now calls `/v1/lex/audiencias`; V1 and K1 aliases are registered in the service and configured in the default, Hostinger, production and Nginx Compose profiles. Authorization requires a valid staff JWT and active tenant; results and linked-process validation remain tenant-scoped, with the legacy lawyer ownership rule. The service maps the existing shared `audiencias` table and reads `processos`; it does not run `create_all()` and adds no migration. Static inspection only; tests, database access, container startup and deployment were not run. Effective gateway profile and active database schema remain to be confirmed before rollout.
+
 
 ## svc-intimacoes HTTP extraction - 2026-12-06
 Implemented the standalone FastAPI service for intimation list/create/update/delete, preserving the existing camelCase contract and the V1/K1 aliases. The frontend hook now calls `/v1/lex/intimacoes`; its separate audience calls remain on K1. Authorization requires a valid staff JWT and active tenant; results and linked-process validation remain tenant-scoped, with the legacy lawyer ownership rule. Registered both route prefixes in the default, Hostinger, production and Nginx Compose profiles and the Nginx gateway. The service maps the existing `intimacoes` table and reads `processos`; it does not run `create_all()` and adds no migration. Static inspection only; tests, DB access, container startup and deployment were not run. Effective gateway profile and active database schema remain to be confirmed before rollout.
