@@ -10,7 +10,7 @@ from app.infrastructure.database.models import AIPlanPolicy, AIUserPolicy, AITok
 
 
 AI_DEFAULT_MENUS = [
-    "/processos", "/documentos", "/prazos", "/atividades", "/financeiro",
+    "/processos", "/documentos", "/contratos", "/calculadoras", "/prazos", "/atividades", "/financeiro",
     "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes",
     "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos",
     "/meus-agents", "/configuracoes/ia",

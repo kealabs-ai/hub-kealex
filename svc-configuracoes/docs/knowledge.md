@@ -17,6 +17,7 @@ O serviço conserva os modelos e tabelas atuais: `cfg_geral`, `cfg_cdn`, `cfg_da
 - Chaves pessoais são criptografadas no armazenamento e mascaradas na listagem. A chave completa não deve ser retornada.
 - O contexto Drive é gerado a partir dos arquivos indexados vinculados a fontes ativas.
 - Health check: `GET /health`, resposta `{"status":"ok","service":"svc-configuracoes"}`.
+- The `AI_DEFAULT_MENUS` catalog includes `/contratos` and `/calculadoras` for plan and user permission settings.
 
 ## Configuração
 

@@ -6,6 +6,14 @@ from sqlalchemy.orm import Session
 from app.application.use_cases.user_api_keys import _current_api_key_owner
 from app.infrastructure.database.models.configuration_model import AIPlanPolicy, AIUserPolicy, AITokenUsage
 
+AI_DEFAULT_MENUS = [
+    "/processos", "/documentos", "/contratos", "/calculadoras", "/prazos", "/atividades",
+    "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes",
+    "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents",
+    "/configuracoes/ia",
+]
+
+
 def _json_items(value, default=None):
     try:
         parsed = json.loads(value) if value else default
@@ -31,7 +39,7 @@ def _effective_ai_policy(db: Session, payload: dict) -> dict:
     user = db.query(AIUserPolicy).filter_by(tenant_id=tenant_id, user_id=user_id).first()
     allowed_roles = _json_items(plan.allowed_roles, ["advogado"]) if plan else ["advogado"]
     models = _json_items(plan.allowed_models, []) if plan else []
-    menus = _json_items(plan.allowed_menus, ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia"]) if plan else ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia"]
+    menus = _json_items(plan.allowed_menus, AI_DEFAULT_MENUS) if plan else list(AI_DEFAULT_MENUS)
     if user and user.allowed_models is not None: models = _json_items(user.allowed_models, [])
     if user and user.allowed_menus is not None: menus = _json_items(user.allowed_menus, [])
     can_create = bool(plan and plan.can_create_agents and role in allowed_roles)
@@ -52,4 +60,7 @@ def _assert_ai_menu(db: Session, payload: dict, path: str):
     policy = _effective_ai_policy(db, payload)
     if path not in policy.get("allowed_menus", []):
         raise HTTPException(403, "Este recurso de IA nÃ£o estÃ¡ liberado no plano do usuÃ¡rio.")
+
+
+__all__ = ["AI_DEFAULT_MENUS", "_assert_ai_menu", "_effective_ai_policy", "_json_items", "_model_allowed", "_plan_key"]
 

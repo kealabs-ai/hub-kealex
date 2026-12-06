@@ -16,7 +16,7 @@ from googleapiclient.errors import HttpError
 from app.api.dependencies import require_admin, verify_token
 from app.application.use_cases.configuration_support import _get_or_create, _row, _upsert
 from app.application.use_cases.ai_catalog import MODELOS_DISPONIVEIS, IA_DEFAULT_MODELS, _validate_model_provider
-from app.application.use_cases.ai_policy import _assert_ai_menu, _effective_ai_policy, _json_items, _model_allowed, _plan_key
+from app.application.use_cases.ai_policy import AI_DEFAULT_MENUS, _assert_ai_menu, _effective_ai_policy, _json_items, _model_allowed, _plan_key
 from app.application.use_cases.user_api_keys import _current_api_key_owner, _decrypt_user_api_key, _encrypt_user_api_key, _user_api_key_json, _validate_user_api_key
 from app.infrastructure.database.models.configuration_model import AIPlanPolicy, AIUserPolicy, AITokenUsage, AgenteIA, CfgCdn, CfgDatabase, CfgGeral, CfgIa, CfgIaProvider, CfgNotificacoes, CfgSeguranca, CfgUsuarios, DriveSource, IndexacaoArquivos, UserApiKey
 from app.infrastructure.database.session import get_db
@@ -74,7 +74,7 @@ def list_ai_plan_policies(db: Session = Depends(get_db), payload=Depends(require
     for known_plan in known_plans:
         key = str(known_plan or "").strip().lower()
         if key and key not in {plan_key for plan_key, _ in plans}: plans.append((key, key.replace("_", " ").title()))
-    return [{"plan_key": key, "plan_label": label, "can_create_agents": bool(saved[key].can_create_agents) if key in saved else False, "allowed_roles": _json_items(saved[key].allowed_roles, ["advogado"]) if key in saved else ["advogado"], "max_agents": saved[key].max_agents if key in saved else 0, "allowed_models": _json_items(saved[key].allowed_models, []) if key in saved else [], "allowed_menus": _json_items(saved[key].allowed_menus, ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia"]) if key in saved else ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia"], "monthly_token_limit": saved[key].monthly_token_limit if key in saved else 0, "fallback_provider": saved[key].fallback_provider if key in saved else None, "fallback_model": saved[key].fallback_model if key in saved else None} for key, label in plans]
+    return [{"plan_key": key, "plan_label": label, "can_create_agents": bool(saved[key].can_create_agents) if key in saved else False, "allowed_roles": _json_items(saved[key].allowed_roles, ["advogado"]) if key in saved else ["advogado"], "max_agents": saved[key].max_agents if key in saved else 0, "allowed_models": _json_items(saved[key].allowed_models, []) if key in saved else [], "allowed_menus": _json_items(saved[key].allowed_menus, AI_DEFAULT_MENUS) if key in saved else list(AI_DEFAULT_MENUS), "monthly_token_limit": saved[key].monthly_token_limit if key in saved else 0, "fallback_provider": saved[key].fallback_provider if key in saved else None, "fallback_model": saved[key].fallback_model if key in saved else None} for key, label in plans]
 
 
 @router.put("/k1/lex/ia/admin/politicas/{plan_key}")

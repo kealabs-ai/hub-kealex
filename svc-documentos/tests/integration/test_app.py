@@ -1,5 +1,6 @@
 import os
 import unittest
+from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
 
 os.environ["KEALEX_DATABASE_URL"] = "mysql+pymysql://user:password@localhost/test"
@@ -15,6 +16,41 @@ from app.infrastructure.database.session import get_db
 
 
 class AppIntegrationTests(unittest.TestCase):
+    def test_google_auth_url_is_published_and_scoped_to_authenticated_owner(self):
+        actor = {"role": "advogado", "tenant_id": "tenant-a", "sub": "lawyer-a"}
+        app.dependency_overrides[auth_guard] = lambda: actor
+        try:
+            with patch.dict(os.environ, {
+                "KEALEX_GOOGLE_OAUTH_CLIENT_ID": "test-client-id",
+                "KEALEX_GOOGLE_OAUTH_CLIENT_SECRET": "test-client-secret",
+                "KEALEX_GOOGLE_OAUTH_REDIRECT_URI": "https://api.example.test/api/v1/integrations/google/callback",
+                "KEALEX_SECRET_KEY": "test-state-signing-key",
+            }), patch.object(Base.metadata, "create_all"):
+                with TestClient(app) as client:
+                    response = client.get(
+                        "/api/v1/integrations/google/auth/url",
+                        headers={"Authorization": "Bearer test-token"},
+                    )
+                    self.assertEqual(response.status_code, 200, response.text)
+                    authorization_url = response.json()["authorizationUrl"]
+                    query = parse_qs(urlparse(authorization_url).query)
+                    self.assertEqual(query["client_id"], ["test-client-id"])
+                    self.assertEqual(query["redirect_uri"], ["https://api.example.test/api/v1/integrations/google/callback"])
+
+                    from app.api.routes.google_drive_integration_routes import _decode_state
+                    state = _decode_state(query["state"][0], "test-state-signing-key")
+                    self.assertEqual(state["tenant_id"], actor["tenant_id"])
+                    self.assertEqual(state["user_id"], actor["sub"])
+
+                    actor["role"] = "cliente"
+                    denied = client.get(
+                        "/api/v1/integrations/google/auth/url",
+                        headers={"Authorization": "Bearer test-token"},
+                    )
+                    self.assertEqual(denied.status_code, 403)
+        finally:
+            app.dependency_overrides.clear()
+
     def test_health_and_document_routes(self):
         with patch.object(Base.metadata, "create_all"):
             with TestClient(app) as client:
