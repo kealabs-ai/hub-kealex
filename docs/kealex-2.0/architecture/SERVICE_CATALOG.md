@@ -1,4 +1,4 @@
-# Service catalog (initial)
+﻿# Service catalog (initial)
 
 Compose declarations inspected 2026-11-25; runtime health and replica state were not queried. Catalog refreshed 2026-11-26 for R1 code changes.
 
@@ -12,6 +12,7 @@ Compose declarations inspected 2026-11-25; runtime health and replica state were
 | svc-processos | Canonical owner for process CRUD, phases, process-client/party links and tracked-process snapshots/history. Default, Hostinger and production Compose profiles declare it and route both K1/V1 process paths to it; the central API retains K1 compatibility handlers. Process V1 aliases are registered in the service. Shared tables remain modeled/written by the central API. |
 | svc-financeiro | Canonical owner for honoraria lifecycle and dashboard. Default, Hostinger and production Compose profiles declare it and route both API prefixes here; central compatibility handlers remain available. The central API still declares writers for the shared `honorarios` table. |
 | svc-prazos | Canonical owner for legal deadline lifecycle and due-window queries. Default, Hostinger and production Compose profiles declare it and route both API prefixes here; central compatibility handlers remain available. The central API still declares writers for the shared `prazos` table. |
+| svc-audiencia | Canonical HTTP owner for hearing list/create/update/delete; exposes V1/K1 aliases and retains the legacy POST update/delete routes. Registered in default, Hostinger, production and Nginx Compose profiles. Uses existing `audiencias` and reads `processos` for lawyer ownership; no schema creation or migration. Central handlers remain compatibility fallback. |
 | svc-intimacoes | Canonical HTTP owner for intimation list/create/update/delete on V1 and K1 aliases. Registered in default, Hostinger, production and Nginx Compose profiles. Uses the existing shared `intimacoes` table and reads `processos` for tenant/lawyer scope; no schema creation or migration is included. Central handlers remain compatibility fallback; audiences remain central. |
 | svc-activities | Activities; middleware omits request/response bodies and startup errors log type only |
 | svc-cobrancas | Canonical owner for billing and legal-charge payments; protect payment data; central billing handlers remain compatibility fallback |
