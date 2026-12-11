@@ -14,3 +14,7 @@ Read docs/kealex-2.0/IMPLEMENTATION_STATUS.md, docs/kealex-2.0/architecture/SERV
 - Mock paid providers in tests. No deploy or destructive DB operation in R0.
 
 Python modules/functions/variables use snake_case; classes PascalCase; constants UPPER_SNAKE_CASE. Use English identifiers and Brazilian Portuguese UI text. Mark gates complete only with evidence.
+
+## Kea Agents Team
+
+Use `agents-kea-team/orchestrator/AGENT.md` como ponto lógico de entrada e `agents-kea-team/README.md` como guia. Consulte a base de conhecimento e os AGENTS do serviço específico conforme a demanda. A estrutura define papéis e fluxo, não runtime executável; nunca alegue execução paralela sem suporte efetivo. Preserve as regras deste arquivo e os AGENTS locais.
