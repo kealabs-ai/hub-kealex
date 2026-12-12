@@ -7,6 +7,7 @@ MODELOS_DISPONIVEIS = {
         "llama-3.1-8b"
     ],
     "groq": [
+        "openai/gpt-oss-120b",
         "llama-3.3-70b-versatile",
         "llama-3.1-70b-versatile", 
         "llama-3.1-8b-instant",
@@ -24,7 +25,7 @@ MODELOS_DISPONIVEIS = {
 }
 
 IA_DEFAULT_MODELS = {
-    "cerebras": "llama-3.3-70b", "groq": "llama-3.3-70b-versatile",
+    "cerebras": "llama-3.3-70b", "groq": "openai/gpt-oss-120b",
     "openai": "gpt-5.5", "google": "gemini-3.8-flash", "claude": "claude-sonnet-5", "deepseek": "deepseek-chat",
 }
 
