@@ -6,6 +6,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import make_url
@@ -271,6 +272,10 @@ def save_ia_provedor(provider: str, body: IaProviderIn, db: Session = Depends(ge
             raise HTTPException(400, "Use o endpoint oficial https://api.openai.com/v1 da OpenAI.")
         data["endpoint_url"] = endpoint or None
     row = db.get(CfgIaProvider, (tenant_id, provider))
+    if provider == "google" and ("modelo" in data or "api_key" in data):
+        # Testa o modelo com uma chamada minima antes de gravar qualquer alteracao.
+        stored_key = data.get("api_key") or (row.api_key if row else None)
+        _google_validate_model(_google_api_key(stored_key), data.get("modelo") or (row.modelo if row else IA_DEFAULT_MODELS[provider]))
     if row is None:
         row = CfgIaProvider(tenant_id=tenant_id, provider=provider, user_id=user_id,
                             modelo=IA_DEFAULT_MODELS[provider])
@@ -291,6 +296,16 @@ def save_ia_provedor(provider: str, body: IaProviderIn, db: Session = Depends(ge
     result = _row(row)
     result["configured"] = bool(result.pop("api_key", None))
     return result
+
+@router.get("/k1/lex/configuracoes/ia/provedores/google/modelos")
+def get_google_modelos(db: Session = Depends(get_db), payload=Depends(require_admin)):
+    """Lista modelos Gemini no servidor; a chave do Google nunca vai para o navegador."""
+    tenant_id = payload.get("tenant_id")
+    row = db.get(CfgIaProvider, (tenant_id, "google"))
+    models = _google_list_models(_google_api_key(row.api_key if row else None))
+    if not models:
+        raise HTTPException(502, "O Google nao retornou modelos compativeis com chat.")
+    return {"provider": "google", "models": models}
 
 @router.post("/k1/lex/configuracoes/ia/provedor-ativo/{provider}")
 def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -344,6 +359,48 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
         for part in item.get("content", []) if part.get("type") == "output_text"
     )
 
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+def _google_api_key(stored_key: Optional[str]) -> str:
+    """Chave do Gemini lida no backend: variavel de ambiente tem prioridade; a chave salva e fallback."""
+    key = (os.getenv("KEALEX_GEMINI_API_KEY") or "").strip() or (stored_key or "").strip()
+    if not key:
+        raise HTTPException(400, "Configure a variavel KEALEX_GEMINI_API_KEY no backend ou informe a chave API do Google (Gemini).")
+    return key
+
+def _google_list_models(api_key: str) -> list[str]:
+    request = urllib.request.Request(
+        f"{GEMINI_API_BASE}/models?pageSize=1000",
+        headers={"x-goog-api-key": api_key, "Accept": "application/json", "User-Agent": "Kealex-AI/1.0"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(502, f"O provedor google respondeu com erro ({exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise HTTPException(502, "Nao foi possivel conectar ao provedor google.") from exc
+    ids: set[str] = set()
+    for item in result.get("models", []):
+        methods = item.get("supportedGenerationMethods") or []
+        base_model_id = item.get("baseModelId") if isinstance(item.get("baseModelId"), str) else ""
+        name = item.get("name") if isinstance(item.get("name"), str) else ""
+        model_id = base_model_id or name.removeprefix("models/")
+        if "generateContent" not in methods or "gemini" not in model_id.lower():
+            continue
+        if re.search(r"(embedding|image|audio|tts|live|robotics)", model_id, re.IGNORECASE):
+            continue
+        ids.add(model_id)
+    return sorted(ids)
+
+def _google_validate_model(api_key: str, model: str) -> None:
+    """Chamada minima de teste antes de salvar. Erros nao devolvem o corpo do provedor."""
+    try:
+        _provider_response("google", api_key, model, "Responda apenas: ok", [{"role": "user", "content": "ping"}], 1)
+    except HTTPException as exc:
+        raise HTTPException(400, f"Nao foi possivel validar o modelo '{model}' no Gemini. Confira a chave e o ID do modelo no Google AI Studio. ({exc.detail})") from exc
+
 def _provider_response(provider: str, api_key: str, model: str, system_prompt: str, messages: list[dict], max_tokens: int, endpoint_url: Optional[str] = None) -> str:
     if provider == "openai":
         return _openai_response(api_key, model, system_prompt, messages, max_tokens, endpoint_url)
@@ -352,8 +409,8 @@ def _provider_response(provider: str, api_key: str, model: str, system_prompt: s
         headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
         data = {"model": model, "max_tokens": max_tokens, "system": system_prompt, "messages": messages}
     elif provider == "google":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        headers = {}
+        url = f"{GEMINI_API_BASE}/models/{quote(model, safe='')}:generateContent"
+        headers = {"x-goog-api-key": api_key}
         data = {"systemInstruction": {"parts": [{"text": system_prompt}]}, "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages], "generationConfig": {"maxOutputTokens": max_tokens}}
     else:
         base = {"groq": "https://api.groq.com/openai/v1", "cerebras": "https://api.cerebras.ai/v1", "deepseek": "https://api.deepseek.com"}.get(provider)
@@ -376,7 +433,8 @@ def _provider_response(provider: str, api_key: str, model: str, system_prompt: s
     if provider == "claude":
         return "".join(part.get("text", "") for part in result.get("content", []))
     if provider == "google":
-        return "".join(part.get("text", "") for part in result.get("candidates", [{}])[0].get("content", {}).get("parts", []))
+        candidates = result.get("candidates") or [{}]
+        return "".join(part.get("text", "") for part in candidates[0].get("content", {}).get("parts", []))
     return result.get("choices", [{}])[0].get("message", {}).get("content", "")
 
 def _record_ai_usage(db: Session, tenant_id: str, user_id: str, messages: list, answer: str):
