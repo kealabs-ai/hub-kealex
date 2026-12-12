@@ -36,20 +36,20 @@ logger = logging.getLogger(__name__)
 def _owner(payload: dict) -> tuple[str, str]:
     tenant_id, user_id = payload.get("tenant_id"), payload.get("sub")
     if not tenant_id or not user_id:
-        raise HTTPException(401, "SessÃƒÂ£o invÃƒÂ¡lida.")
+        raise HTTPException(401, "Sessão inválida.")
     return str(tenant_id), str(user_id)
 
 
 def _require_lawyer(payload=Depends(auth_guard)):
     if payload.get("role") != "advogado":
-        raise HTTPException(403, "A integraÃƒÂ§ÃƒÂ£o com Google Drive estÃƒÂ¡ disponÃƒÂ­vel somente para usuÃƒÂ¡rios com perfil advogado.")
+        raise HTTPException(403, "A integração com Google Drive está disponível somente para usuários com perfil advogado.")
     return payload
 
 
 def _oauth_state_secret() -> str:
     state_secret = os.getenv("KEALEX_SECRET_KEY") or os.getenv("KEALEX_JWT_SECRET")
     if not state_secret:
-        raise HTTPException(503, "A chave de sessÃ£o OAuth nÃ£o estÃ¡ configurada no servidor.")
+        raise HTTPException(503, "A chave de sessão OAuth não está configurada no servidor.")
     return state_secret
 
 
@@ -58,10 +58,10 @@ def _oauth_redirect_uri(request: FastAPIRequest | None = None) -> str:
     if configured_uri:
         return configured_uri
     if request is None:
-        raise HTTPException(503, "Callback URI indisponÃ­vel.")
+        raise HTTPException(503, "Callback URI indisponível.")
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",", 1)[0].strip()
     if not host:
-        raise HTTPException(503, "NÃ£o foi possÃ­vel determinar o host pÃºblico para o callback OAuth.")
+        raise HTTPException(503, "Não foi possível determinar o host público para o callback OAuth.")
     local_host = host.startswith("localhost") or host.startswith("127.0.0.1")
     forwarded_scheme = (request.headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
     scheme = forwarded_scheme if forwarded_scheme in {"http", "https"} else request.url.scheme
@@ -74,7 +74,7 @@ def _oauth_config() -> tuple[str, str, str, str]:
     client_id = os.getenv("KEALEX_GOOGLE_OAUTH_CLIENT_ID", "").strip()
     client_secret = os.getenv("KEALEX_GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
     if not client_id or not client_secret:
-        raise HTTPException(503, "A conexÃ£o de leitura do Google Drive nÃ£o estÃ¡ configurada no servidor.")
+        raise HTTPException(503, "A conexão de leitura do Google Drive não está configurada no servidor.")
     return client_id, client_secret, _oauth_redirect_uri(), _oauth_state_secret()
 
 def _encode_state(payload: dict, secret: str, purpose: str = "readonly") -> str:
@@ -101,7 +101,7 @@ def _decode_state(state: str, secret: str, purpose: str = "readonly") -> dict:
             raise ValueError("expired state")
         return claims
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
-        raise HTTPException(400, "A autorizaÃƒÂ§ÃƒÂ£o do Google expirou ou ÃƒÂ© invÃƒÂ¡lida. Inicie novamente.") from exc
+        raise HTTPException(400, "A autorização do Google expirou ou é inválida. Inicie novamente.") from exc
 
 
 def _connection(db: Session, tenant_id: str, user_id: str) -> GoogleDriveOAuthConnection:
@@ -167,7 +167,7 @@ def complete_google_upload_oauth(body: GoogleUploadOAuthCompletionIn, request: F
     claims = _decode_state(body.state, _oauth_state_secret(), purpose="upload")
     tenant_id, user_id = _owner(payload)
     if (claims.get("tenant_id"), claims.get("user_id")) != (tenant_id, user_id):
-        raise HTTPException(403, "Esta autorizaÃ§Ã£o foi iniciada por outra sessÃ£o.")
+        raise HTTPException(403, "Esta autorização foi iniciada por outra sessão.")
 
     flow = Flow.from_client_config(
         {"web": {"client_id": body.client_id, "client_secret": body.client_secret, "auth_uri": "https://accounts.google.com/o/oauth2/auth", "token_uri": "https://oauth2.googleapis.com/token"}},
@@ -178,7 +178,7 @@ def complete_google_upload_oauth(body: GoogleUploadOAuthCompletionIn, request: F
         flow.fetch_token(code=body.code)
         credentials = flow.credentials
         if not credentials.refresh_token:
-            raise HTTPException(400, "O Google nÃ£o retornou refresh_token. Revogue o acesso anterior e autorize novamente.")
+            raise HTTPException(400, "O Google não retornou refresh_token. Revogue o acesso anterior e autorize novamente.")
         return {
             "type": "authorized_user",
             "client_id": body.client_id,
@@ -189,7 +189,7 @@ def complete_google_upload_oauth(body: GoogleUploadOAuthCompletionIn, request: F
         raise
     except Exception as exc:
         logger.error("Google Drive upload OAuth exchange failed type=%s", type(exc).__name__)
-        raise HTTPException(502, "NÃ£o foi possÃ­vel gerar as credenciais do Google Drive.") from exc
+        raise HTTPException(502, "Não foi possível gerar as credenciais do Google Drive.") from exc
 
 @router.get("/auth/url")
 def google_auth_url(payload=Depends(_require_lawyer)):
@@ -202,7 +202,7 @@ def google_callback(code: str = "", state: str = "", error: str = ""):
     """Relay Google's one-time authorization code to the authenticated SPA completion step."""
     app_url = os.getenv("KEALEX_PUBLIC_APP_URL", "").strip().rstrip("/")
     if not app_url:
-        raise HTTPException(503, "Configure KEALEX_PUBLIC_APP_URL para concluir a autorizaÃƒÂ§ÃƒÂ£o Google.")
+        raise HTTPException(503, "Configure KEALEX_PUBLIC_APP_URL para concluir a autorização Google.")
     if error or not code or not state:
         params = {"google_drive_oauth_error": "1"}
     else:
@@ -226,7 +226,7 @@ def complete_google_callback(body: GoogleOAuthCompletionIn, db: Session = Depend
     claims = _decode_state(body.state, secret)
     tenant_id, user_id = _owner(payload)
     if (claims.get("tenant_id"), claims.get("user_id")) != (tenant_id, user_id):
-        raise HTTPException(403, "Esta autorizaÃƒÂ§ÃƒÂ£o foi iniciada por outra sessÃƒÂ£o.")
+        raise HTTPException(403, "Esta autorização foi iniciada por outra sessão.")
 
     token_request = Request(
         "https://oauth2.googleapis.com/token",
@@ -245,11 +245,11 @@ def complete_google_callback(body: GoogleOAuthCompletionIn, db: Session = Depend
             token_payload = json.loads(response.read().decode("utf-8"))
         refresh_token = token_payload.get("refresh_token")
         if not refresh_token:
-            raise HTTPException(400, "O Google nÃƒÂ£o retornou refresh_token. Tente autorizar novamente.")
+            raise HTTPException(400, "O Google não retornou refresh_token. Tente autorizar novamente.")
         granted_scopes_value = token_payload.get("scope")
         granted_scopes = set(str(granted_scopes_value).split())
         if granted_scopes_value and DRIVE_READONLY_SCOPE not in granted_scopes:
-            raise HTTPException(403, "A conta nÃƒÂ£o concedeu a permissÃƒÂ£o de leitura do Google Drive.")
+            raise HTTPException(403, "A conta não concedeu a permissão de leitura do Google Drive.")
 
         service = GoogleDriveService(refresh_token, client_id=client_id, client_secret=client_secret)
         account = service.get_account()
@@ -278,8 +278,8 @@ def complete_google_callback(body: GoogleOAuthCompletionIn, db: Session = Depend
         db.rollback()
         logger.error("Google Drive OAuth exchange failed type=%s", type(exc).__name__)
         if isinstance(exc, GoogleDriveReauthenticationRequired):
-            raise HTTPException(400, "O Google recusou a autorizaÃƒÂ§ÃƒÂ£o. Revise o consentimento e tente novamente.") from exc
-        raise HTTPException(502, "NÃƒÂ£o foi possÃƒÂ­vel concluir a conexÃƒÂ£o com o Google Drive.") from exc
+            raise HTTPException(400, "O Google recusou a autorização. Revise o consentimento e tente novamente.") from exc
+        raise HTTPException(502, "Não foi possível concluir a conexão com o Google Drive.") from exc
 
 
 @router.get("/connection")
