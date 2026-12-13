@@ -88,6 +88,7 @@ class UserApiKey(Base):
     user_id = Column(String(36), nullable=False)
     created_by = Column(String(36), nullable=False)
     provider = Column(String(50), nullable=False)
+    tipo = Column(String(20), nullable=False, default="modelo")
     model = Column(String(190), nullable=False)
     api_key_encrypted = Column(Text, nullable=False)
     is_active = Column(Boolean, nullable=False, default=False)

@@ -399,13 +399,9 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
         if not row or not row.get("ativo") or not (row.get("publico") or row.get("owner_user_id") == user_id): raise HTTPException(404, "Agente não encontrado ou sem acesso.")
         config = dict(row)
     else:
-        # Mesma prioridade do chat (/ia): chave pessoal ativa do usuario; sem ela, a configuracao do administrador.
-        personal = db.execute(text("SELECT provider, model FROM user_api_keys WHERE tenant_id=:tenant_id AND user_id=:user_id AND is_active=1 LIMIT 1"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
-        if personal:
-            config = {"provider": personal["provider"], "modelo": personal["model"], "api_key": None, "ativo": True}
-        else:
-            row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
-            config = dict(row) if row else None
+        # Analise de documentos usa as credenciais da configuracao salva pelo administrador (cfg_ia), nunca a chave pessoal.
+        row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
+        config = dict(row) if row else None
     if not config or not config.get("ativo", True): raise HTTPException(400, "A IA não está configurada para esta organização.")
     provider, model, api_key = str(config.get("provider") or "").lower(), config.get("modelo"), config.get("api_key")
     def personal_key(provider_name, model_name):
@@ -416,8 +412,9 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
         fkey = secret.encode() if os.getenv("KEALEX_API_KEYS_ENCRYPTION_KEY") else base64.urlsafe_b64encode(hashlib.sha256((secret + ":user-api-keys:v1").encode()).digest())
         try: return Fernet(fkey).decrypt(item["api_key_encrypted"].encode("ascii")).decode("utf-8")
         except (InvalidToken, ValueError, UnicodeDecodeError) as exc: raise HTTPException(500, "Não foi possível descriptografar a chave de IA.") from exc
-    if not api_key or config.get("owner_user_id"): api_key = personal_key(provider, model)
-    if not api_key or not model: raise HTTPException(400, "Ative sua chave pessoal para o modelo selecionado.")
+    # Chave pessoal so vale para agente proprio do usuario; a configuracao salva do administrador nunca cai para a chave pessoal.
+    if agente_id and (not api_key or config.get("owner_user_id")): api_key = personal_key(provider, model)
+    if not api_key or not model: raise HTTPException(400, "Configure a chave API e o modelo na configuracao de IA salva.")
     plan_key = db.execute(text("SELECT plano FROM tenants WHERE id=:tenant_id"), {"tenant_id": tenant_id}).scalar() or "trial"
     policy = db.execute(text("SELECT allowed_models, monthly_token_limit, fallback_provider, fallback_model FROM ia_politicas_planos WHERE tenant_id=:tenant_id AND plan_key=:plan_key"), {"tenant_id": tenant_id, "plan_key": str(plan_key).lower()}).mappings().first()
     override = db.execute(text("SELECT allowed_models, monthly_token_limit FROM ia_politicas_usuarios WHERE tenant_id=:tenant_id AND user_id=:user_id"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
@@ -431,7 +428,7 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
     if token_limit and used_tokens >= int(token_limit):
         fallback_provider = policy.get("fallback_provider") if policy else None
         fallback_model = policy.get("fallback_model") if policy else None
-        fallback_key = personal_key(fallback_provider, fallback_model) if fallback_provider and fallback_model else None
+        fallback_key = personal_key(fallback_provider, fallback_model) if agente_id and fallback_provider and fallback_model else None
         if not fallback_key: raise HTTPException(429, "A cota de tokens terminou e não há chave ativa para o modelo de continuidade do plano.")
         provider, model, api_key = fallback_provider, fallback_model, fallback_key
     context = _select_context(documents, question)

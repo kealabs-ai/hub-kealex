@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS user_api_keys (
     user_id VARCHAR(36) NOT NULL,
     created_by VARCHAR(36) NOT NULL,
     provider VARCHAR(50) NOT NULL,
+    tipo VARCHAR(20) NOT NULL DEFAULT 'modelo',
     model VARCHAR(190) NOT NULL,
     api_key_encrypted TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
