@@ -108,28 +108,42 @@ def save_database(body: DatabaseIn, db: Session = Depends(get_db), payload=Depen
 # Nota: O endpoint aceita modelos dinÃ¢micos nÃ£o listados aqui
 from app.application.use_cases.ai_catalog import MODELOS_DISPONIVEIS, IA_DEFAULT_MODELS, _validate_model_provider
 from app.application.use_cases.ai_policy import _assert_ai_menu
-from app.application.use_cases.user_api_keys import (_current_api_key_owner, _decrypt_user_api_key, _encrypt_user_api_key, _user_api_key_json, _validate_user_api_key)
+from app.application.use_cases.user_api_keys import (_current_api_key_owner, _decrypt_user_api_key, _encrypt_user_api_key, _user_api_key_json, _validate_tipo_chave_ia, _validate_user_api_key, user_api_key_model)
 
+
+
+def _assert_personal_ai_keys(db: Session, payload):
+    # Advogados cadastram as proprias chaves de modelo sem depender do menu liberado no plano.
+    if str(payload.get("role") or "") == "advogado":
+        return
+    _assert_ai_menu(db, payload, "/configuracoes/ia")
 
 
 @router.get("/k1/lex/configuracoes/ia/minhas-chaves")
 def list_my_ia_keys(db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
-    _assert_ai_menu(db, payload, "/configuracoes/ia")
+    _assert_personal_ai_keys(db, payload)
     rows = db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id).order_by(UserApiKey.created_at.desc()).all()
     return [_user_api_key_json(row) for row in rows]
 
 @router.post("/k1/lex/configuracoes/ia/minhas-chaves", status_code=201)
 def create_my_ia_key(body: UserApiKeyCreate, db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
-    _assert_ai_menu(db, payload, "/configuracoes/ia")
-    _validate_model_provider(body.provider, body.model)
+    _assert_personal_ai_keys(db, payload)
+    tipo = _validate_tipo_chave_ia(body.tipo)
+    if tipo == "modelo":
+        if not body.model or not body.model.strip():
+            raise HTTPException(400, "Informe o modelo para a chave de modelo.")
+        _validate_model_provider(body.provider, body.model)
+        model = body.model.strip()
+    else:
+        model = ""  # chave de provedor: sem modelo especifico; o chat usa o padrao do provedor
     _validate_user_api_key(body.provider, body.api_key.strip())
-    if db.query(UserApiKey).filter_by(user_id=user_id, provider=body.provider, model=body.model).first():
+    if db.query(UserApiKey).filter_by(user_id=user_id, provider=body.provider, model=model).first():
         raise HTTPException(409, "JÃ¡ existe uma chave cadastrada para este provedor e modelo.")
     if body.is_active:
         db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, is_active=True).update({"is_active": False}, synchronize_session=False)
-    row = UserApiKey(tenant_id=tenant_id, user_id=user_id, created_by=user_id, provider=body.provider, model=body.model, api_key_encrypted=_encrypt_user_api_key(body.api_key.strip()), is_active=body.is_active)
+    row = UserApiKey(tenant_id=tenant_id, user_id=user_id, created_by=user_id, provider=body.provider, tipo=tipo, model=model, api_key_encrypted=_encrypt_user_api_key(body.api_key.strip()), is_active=body.is_active)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -138,12 +152,16 @@ def create_my_ia_key(body: UserApiKeyCreate, db: Session = Depends(get_db), payl
 @router.put("/k1/lex/configuracoes/ia/minhas-chaves/{key_id}")
 def update_my_ia_key(key_id: str, body: UserApiKeyUpdate, db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
-    _assert_ai_menu(db, payload, "/configuracoes/ia")
+    _assert_personal_ai_keys(db, payload)
     row = db.query(UserApiKey).filter_by(id=key_id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
         raise HTTPException(404, "Chave de IA nÃ£o encontrada.")
-    provider, model = body.provider or row.provider, body.model or row.model
-    _validate_model_provider(provider, model)
+    provider = body.provider or row.provider
+    if (row.tipo or "modelo") == "provedor":
+        model = ""
+    else:
+        model = body.model or row.model
+        _validate_model_provider(provider, model)
     duplicate = db.query(UserApiKey).filter(UserApiKey.user_id == user_id, UserApiKey.provider == provider, UserApiKey.model == model, UserApiKey.id != row.id).first()
     if duplicate:
         raise HTTPException(409, "JÃ¡ existe uma chave cadastrada para este provedor e modelo.")
@@ -161,7 +179,7 @@ def update_my_ia_key(key_id: str, body: UserApiKeyUpdate, db: Session = Depends(
 @router.delete("/k1/lex/configuracoes/ia/minhas-chaves/{key_id}", status_code=204)
 def delete_my_ia_key(key_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
-    _assert_ai_menu(db, payload, "/configuracoes/ia")
+    _assert_personal_ai_keys(db, payload)
     row = db.query(UserApiKey).filter_by(id=key_id, user_id=user_id, tenant_id=tenant_id).first()
     if not row:
         raise HTTPException(404, "Chave de IA nÃ£o encontrada.")
@@ -472,11 +490,12 @@ def chat_ia(body: IaChatIn, db: Session = Depends(get_db), payload=Depends(verif
             raise HTTPException(404, "Agente de IA nÃƒÂ£o encontrado.")
         provider, api_key, model = config.provider, config.api_key, config.modelo
         system_prompt, max_tokens, endpoint_url = config.system_prompt, config.max_tokens or 8192, None
-        personal = db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, provider=provider, model=model, is_active=True).first()
+        # Chave de modelo para o mesmo modelo do agente; sem ela, a chave de provedor do mesmo provedor.
+        personal = db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, provider=provider, model=model, is_active=True).first() or db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, provider=provider, tipo="provedor", is_active=True).first()
         if personal:
             api_key = _decrypt_user_api_key(personal.api_key_encrypted)
     else:
-        active = CfgIa(tenant_id=tenant_id, provider=personal_active.provider, api_key=_decrypt_user_api_key(personal_active.api_key_encrypted), modelo=personal_active.model, max_tokens=8192, ativo=True) if personal_active else db.get(CfgIa, tenant_id)
+        active = CfgIa(tenant_id=tenant_id, provider=personal_active.provider, api_key=_decrypt_user_api_key(personal_active.api_key_encrypted), modelo=user_api_key_model(personal_active), max_tokens=8192, ativo=True) if personal_active else db.get(CfgIa, tenant_id)
         if not active or not active.ativo:
             raise HTTPException(400, "Nenhum provedor de IA ativo estÃƒÂ¡ configurado.")
         config = None if personal_active else db.get(CfgIaProvider, (tenant_id, active.provider))

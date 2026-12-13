@@ -37,7 +37,9 @@ class DatabaseIn(BaseModel):
 
 class UserApiKeyCreate(BaseModel):
     provider: str
-    model: str
+    # 'provedor': chave da conta no provedor (model vazio). 'modelo': chave + modelo especifico.
+    tipo: str = "modelo"
+    model: Optional[str] = None
     api_key: str
     is_active: bool = True
 
