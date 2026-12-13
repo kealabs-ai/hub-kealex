@@ -117,6 +117,18 @@ class GoogleDriveTests(unittest.TestCase):
                 client.test_connection()
         self.assertNotIn("refresh-token-value", str(raised.exception))
 
+    def test_invalid_grant_asks_user_to_reconnect_without_leaking_token(self):
+        import io
+        from urllib.error import HTTPError
+
+        client = GoogleDriveClient(self.credentials)
+        body = b'{"error": "invalid_grant", "error_description": "Token has been expired or revoked. refresh-token-value"}'
+        error = HTTPError("https://oauth2.googleapis.com/token", 400, "Bad Request", hdrs=None, fp=io.BytesIO(body))
+        with patch("app.infrastructure.google_drive.urlopen", side_effect=error):
+            with self.assertRaisesRegex(GoogleDriveError, "expirou ou foi revogada") as raised:
+                client.test_connection()
+        self.assertNotIn("refresh-token-value", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

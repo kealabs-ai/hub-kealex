@@ -393,28 +393,58 @@ def _select_context(documents, query: str, max_chars: Optional[int] = None):
     return "\n\n---\n\n".join(blocks)
 
 
+# Modelo padrao de cada provedor para chaves de provedor (tipo "provedor"). Manter sincronizado com
+# IA_DEFAULT_MODELS em hubKealex/svc-configuracoes/app/application/use_cases/ai_catalog.py.
+IA_DEFAULT_MODELS = {
+    "cerebras": "llama-3.3-70b", "groq": "openai/gpt-oss-120b",
+    "openai": "gpt-5.5", "google": "gemini-3.8-flash", "claude": "claude-sonnet-5", "deepseek": "deepseek-chat",
+}
+
+
+def _decrypt_personal_key(value: str) -> str:
+    # Mesma derivacao da chave Fernet usada por svc-configuracoes (app/core/config.py).
+    secret = os.getenv("KEALEX_API_KEYS_ENCRYPTION_KEY") or os.getenv("KEALEX_JWT_SECRET") or os.getenv("KEALEX_SECRET_KEY")
+    if not secret: raise HTTPException(500, "Chave de descriptografia da IA não configurada.")
+    fkey = secret.encode() if os.getenv("KEALEX_API_KEYS_ENCRYPTION_KEY") else base64.urlsafe_b64encode(hashlib.sha256((secret + ":user-api-keys:v1").encode()).digest())
+    try: return Fernet(fkey).decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError, UnicodeDecodeError) as exc: raise HTTPException(500, "Não foi possível descriptografar a chave de IA.") from exc
+
+
+def _personal_key_for_model(db: Session, tenant_id: str, user_id: str, provider_name: str, model_name: str):
+    item = db.execute(text("SELECT api_key_encrypted FROM user_api_keys WHERE tenant_id=:tenant_id AND user_id=:user_id AND provider=:provider AND model=:model AND is_active=1 LIMIT 1"), {"tenant_id": tenant_id, "user_id": user_id, "provider": provider_name, "model": model_name}).mappings().first()
+    return _decrypt_personal_key(item["api_key_encrypted"]) if item else None
+
+
+def _active_personal_key(db: Session, tenant_id: str, user_id: str):
+    """Chave ativa do proprio usuario (mesma prioridade do chat /ia). Devolve (provider, modelo, chave) ou None."""
+    item = db.execute(text("SELECT provider, tipo, model, api_key_encrypted FROM user_api_keys WHERE tenant_id=:tenant_id AND user_id=:user_id AND is_active=1 LIMIT 1"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
+    if not item: return None
+    provider_name = str(item["provider"] or "").lower()
+    # Chave de provedor nao guarda modelo: usa o padrao do provedor.
+    model_name = IA_DEFAULT_MODELS.get(provider_name, "") if (item["tipo"] or "modelo") == "provedor" else item["model"]
+    return provider_name, model_name, _decrypt_personal_key(item["api_key_encrypted"])
+
+
 def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, question: str, agente_id: Optional[str] = None):
     if agente_id:
         row = db.execute(text("SELECT owner_user_id, publico, provider, api_key, modelo, max_tokens, system_prompt, ativo FROM agentes_ia WHERE id=:id AND tenant_id=:tenant_id"), {"id": agente_id, "tenant_id": tenant_id}).mappings().first()
         if not row or not row.get("ativo") or not (row.get("publico") or row.get("owner_user_id") == user_id): raise HTTPException(404, "Agente não encontrado ou sem acesso.")
         config = dict(row)
+        provider, model, api_key = str(config.get("provider") or "").lower(), config.get("modelo"), config.get("api_key")
+        # Chave pessoal so vale para agente proprio do usuario, ou quando o agente publico nao tem chave salva.
+        if not api_key or config.get("owner_user_id"): api_key = _personal_key_for_model(db, tenant_id, user_id, provider, model)
     else:
-        # Analise de documentos usa as credenciais da configuracao salva pelo administrador (cfg_ia), nunca a chave pessoal.
-        row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
-        config = dict(row) if row else None
-    if not config or not config.get("ativo", True): raise HTTPException(400, "A IA não está configurada para esta organização.")
-    provider, model, api_key = str(config.get("provider") or "").lower(), config.get("modelo"), config.get("api_key")
-    def personal_key(provider_name, model_name):
-        item = db.execute(text("SELECT api_key_encrypted FROM user_api_keys WHERE tenant_id=:tenant_id AND user_id=:user_id AND provider=:provider AND model=:model AND is_active=1 LIMIT 1"), {"tenant_id": tenant_id, "user_id": user_id, "provider": provider_name, "model": model_name}).mappings().first()
-        if not item: return None
-        secret = os.getenv("KEALEX_API_KEYS_ENCRYPTION_KEY") or os.getenv("KEALEX_JWT_SECRET") or os.getenv("KEALEX_SECRET_KEY")
-        if not secret: raise HTTPException(500, "Chave de descriptografia da IA não configurada.")
-        fkey = secret.encode() if os.getenv("KEALEX_API_KEYS_ENCRYPTION_KEY") else base64.urlsafe_b64encode(hashlib.sha256((secret + ":user-api-keys:v1").encode()).digest())
-        try: return Fernet(fkey).decrypt(item["api_key_encrypted"].encode("ascii")).decode("utf-8")
-        except (InvalidToken, ValueError, UnicodeDecodeError) as exc: raise HTTPException(500, "Não foi possível descriptografar a chave de IA.") from exc
-    # Chave pessoal so vale para agente proprio do usuario; a configuracao salva do administrador nunca cai para a chave pessoal.
-    if agente_id and (not api_key or config.get("owner_user_id")): api_key = personal_key(provider, model)
-    if not api_key or not model: raise HTTPException(400, "Configure a chave API e o modelo na configuracao de IA salva.")
+        # Sem agente: a chave ativa do proprio usuario (tabela user_api_keys) tem prioridade.
+        # Sem chave pessoal ativa, usa a configuracao salva pelo administrador (cfg_ia).
+        cfg_row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
+        config = dict(cfg_row) if cfg_row else {}
+        personal = _active_personal_key(db, tenant_id, user_id)
+        if personal:
+            provider, model, api_key = personal
+        else:
+            if not cfg_row or not cfg_row.get("ativo", True): raise HTTPException(400, "A IA não está configurada para esta organização.")
+            provider, model, api_key = str(config.get("provider") or "").lower(), config.get("modelo"), config.get("api_key")
+    if not api_key or not model: raise HTTPException(400, "Configure uma chave de IA com modelo em Minhas chaves de IA ou peça ao administrador a configuração salva.")
     plan_key = db.execute(text("SELECT plano FROM tenants WHERE id=:tenant_id"), {"tenant_id": tenant_id}).scalar() or "trial"
     policy = db.execute(text("SELECT allowed_models, monthly_token_limit, fallback_provider, fallback_model FROM ia_politicas_planos WHERE tenant_id=:tenant_id AND plan_key=:plan_key"), {"tenant_id": tenant_id, "plan_key": str(plan_key).lower()}).mappings().first()
     override = db.execute(text("SELECT allowed_models, monthly_token_limit FROM ia_politicas_usuarios WHERE tenant_id=:tenant_id AND user_id=:user_id"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
@@ -428,7 +458,7 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
     if token_limit and used_tokens >= int(token_limit):
         fallback_provider = policy.get("fallback_provider") if policy else None
         fallback_model = policy.get("fallback_model") if policy else None
-        fallback_key = personal_key(fallback_provider, fallback_model) if agente_id and fallback_provider and fallback_model else None
+        fallback_key = _personal_key_for_model(db, tenant_id, user_id, fallback_provider, fallback_model) if fallback_provider and fallback_model else None
         if not fallback_key: raise HTTPException(429, "A cota de tokens terminou e não há chave ativa para o modelo de continuidade do plano.")
         provider, model, api_key = fallback_provider, fallback_model, fallback_key
     context = _select_context(documents, question)
@@ -444,7 +474,9 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
         request_body = {"model": model, "system": system, "messages": messages[1:], "max_tokens": max_tokens}
     elif provider == "google":
         from urllib.parse import quote
-        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent?key={quote(api_key, safe='')}"
+        # A chave vai no header (nao na URL), para nao aparecer em logs de acesso.
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent"
+        headers["x-goog-api-key"] = api_key
         request_body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages[1:]], "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2}}
     else:
         endpoints = {"openai": "https://api.openai.com/v1/chat/completions", "groq": "https://api.groq.com/openai/v1/chat/completions", "cerebras": "https://api.cerebras.ai/v1/chat/completions", "deepseek": "https://api.deepseek.com/v1/chat/completions"}
@@ -720,15 +752,6 @@ def get_conversation(conversation_id: str, db: Session = Depends(get_db), payloa
 def delete_conversation(conversation_id: str, db: Session = Depends(get_db), payload=Depends(require_lawyer)):
     tenant_id, user_id = _owner(payload)
     conversation = _conversation(db, conversation_id, tenant_id, user_id)
-    documents = _chunks_for(db, conversation.id, tenant_id, user_id)
-    drive_documents = [document for document in documents if document.drive_file_id]
-    if drive_documents:
-        client = _google_drive_client(_google_drive_connection(db, tenant_id, user_id))
-        try:
-            for document in drive_documents:
-                client.delete(document.drive_file_id)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     db.query(AnaliseDocumento).filter_by(conversa_id=conversation.id, tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     db.query(AnaliseMensagem).filter_by(conversa_id=conversation.id, tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     db.delete(conversation)
@@ -740,9 +763,7 @@ def delete_conversation(conversation_id: str, db: Session = Depends(get_db), pay
 async def upload_document(conversation_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), payload=Depends(require_lawyer)):
     tenant_id, user_id = _owner(payload)
     conversation = _conversation(db, conversation_id, tenant_id, user_id)
-    # O Google Drive é opcional: quando conectado, o original é arquivado na pasta do usuário;
-    # sem conexão, apenas o texto extraído fica registrado para a análise.
-    connection = db.query(GoogleDriveCredential).filter_by(tenant_id=tenant_id, user_id=user_id).first()
+    # A análise usa apenas o texto extraído do documento; nenhuma credencial do Google Drive é consultada.
     raw_name = os.path.basename((file.filename or "documento").replace("\\", "/"))
     name = "".join(char for char in raw_name if char.isprintable() and char not in "/\\")[:255].strip()
     extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
@@ -759,21 +780,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
     except ScannerUnavailableError:
         raise HTTPException(503, "Verificacao antimalware indisponivel; tente novamente mais tarde") from None
     chunks, page_count = await run_in_threadpool(_extract_file, extension, data)
-    mime_types = {
-        "pdf": "application/pdf",
-        "doc": "application/msword",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "txt": "text/plain",
-        "md": "text/markdown",
-    }
-    drive_client = None
-    drive_file = None
-    if connection:
-        drive_client = _google_drive_client(connection)
-        try:
-            drive_file = await run_in_threadpool(drive_client.upload, name or f"documento.{extension}", mime_types[extension], data)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     document = AnaliseDocumento(
         id=str(uuid.uuid4()),
         tenant_id=tenant_id,
@@ -784,8 +790,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
         tamanho_bytes=len(data),
         paginas=page_count,
         chunks_json=json.dumps(chunks, ensure_ascii=False),
-        drive_file_id=drive_file["id"] if drive_file else None,
-        drive_web_view_link=(drive_file.get("webViewLink") or None) if drive_file else None,
     )
     db.add(document)
     if conversation.titulo == "Nova análise documental":
@@ -796,16 +800,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
         db.refresh(document)
     except SQLAlchemyError as exc:
         db.rollback()
-        if not drive_file:
-            raise HTTPException(500, "Não foi possível registrar o documento na análise.") from exc
-        try:
-            await run_in_threadpool(drive_client.delete, drive_file["id"])
-        except GoogleDriveError as cleanup_exc:
-            logger.error("Google Drive cleanup failed type=%s", type(cleanup_exc).__name__)
-            raise HTTPException(
-                502,
-                "O arquivo chegou ao Google Drive, mas o Kealex não conseguiu registrar a análise. Verifique a pasta configurada.",
-            ) from exc
         raise HTTPException(500, "Não foi possível registrar o documento na análise.") from exc
     return _document_dict(document)
 
@@ -817,12 +811,6 @@ def delete_document(conversation_id: str, document_id: str, db: Session = Depend
     document = db.query(AnaliseDocumento).filter_by(id=document_id, conversa_id=conversation_id, tenant_id=tenant_id, user_id=user_id).first()
     if not document:
         raise HTTPException(404, "Documento não encontrado nesta análise.")
-    if document.drive_file_id:
-        client = _google_drive_client(_google_drive_connection(db, tenant_id, user_id))
-        try:
-            client.delete(document.drive_file_id)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     db.delete(document)
     db.commit()
     return {"ok": True}

@@ -79,6 +79,24 @@ def decrypt_credentials(value: str) -> str:
         ) from exc
 
 
+def _token_error_message(exc: HTTPError) -> str:
+    """Traduz o motivo devolvido pelo Google na troca de token. Lê só o campo 'error' (nunca loga credenciais)."""
+    code = None
+    try:
+        body = json.loads(exc.read().decode("utf-8"))
+        if isinstance(body, dict):
+            code = body.get("error")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        code = None
+    if code == "invalid_grant":
+        return "A autorização do Google Drive expirou ou foi revogada. Conecte a conta novamente."
+    if code == "invalid_client":
+        return "O cliente OAuth do Google Drive é inválido. Confira o client_id e o client_secret da credencial."
+    if code == "unauthorized_client":
+        return "O cliente OAuth não está autorizado a usar o Google Drive. Confira a configuração no Google Cloud."
+    return "O Google recusou as credenciais. Confira a configuração e as permissões do Drive."
+
+
 class GoogleDriveClient:
     def __init__(self, credentials_json: str, folder_id: str | None = None):
         try:
@@ -136,7 +154,7 @@ class GoogleDriveClient:
             with urlopen(request, timeout=20) as response:
                 token_data = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
-            raise GoogleDriveError("O Google recusou as credenciais. Confira a configuração e as permissões do Drive.") from exc
+            raise GoogleDriveError(_token_error_message(exc)) from exc
         except (URLError, TimeoutError) as exc:
             raise GoogleDriveError("Não foi possível conectar ao serviço de autenticação do Google.") from exc
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
