@@ -24,6 +24,22 @@ services:
     networks:
       - kealex-internal
 
+  # ClamAV (clamd): antimalware obrigatorio dos uploads. Porta 3310 fica so na rede interna.
+  # O primeiro start baixa as assinaturas (pode levar alguns minutos); ate ficar saudavel, uploads retornam 503.
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+    networks:
+      - kealex-internal
+
   kealex-svc-auth:
     build: ./svc-auth
     image: kealex/svc-auth:latest
@@ -134,7 +150,7 @@ services:
     image: kealex/svc-documentos:latest
     environment:
       - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY}
-      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-}
+      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-clamav}
       - KEALEX_CLAMD_PORT=${KEALEX_CLAMD_PORT:-3310}
       - KEALEX_CLAMD_TIMEOUT_SECONDS=${KEALEX_CLAMD_TIMEOUT_SECONDS:-120}
       - KEALEX_GOOGLE_DRIVE_ENCRYPTION_KEY=${KEALEX_GOOGLE_DRIVE_ENCRYPTION_KEY:-}
@@ -731,7 +747,7 @@ services:
       - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
       - UPLOAD_DIR=/data/uploads
       - MAX_UPLOAD_BYTES=${KEALEX_MAX_UPLOAD_BYTES:-104857600}
-      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-}
+      - KEALEX_CLAMD_HOST=${KEALEX_CLAMD_HOST:-clamav}
       - KEALEX_CLAMD_PORT=${KEALEX_CLAMD_PORT:-3310}
       - KEALEX_CLAMD_TIMEOUT_SECONDS=${KEALEX_CLAMD_TIMEOUT_SECONDS:-120}
     volumes:
@@ -756,4 +772,5 @@ services:
 
 volumes:
   rabbitmq-data:
+  clamav-data:
   kealex-uploads:
