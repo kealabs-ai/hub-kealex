@@ -74,5 +74,29 @@ class GoogleGeminiConfigTests(unittest.TestCase):
             self.assertEqual(routes._google_list_models("k"), ["gemini-3.5-flash-lite", "gemini-3.8-flash"])
 
 
+
+class GoogleModelosEndpointTests(unittest.TestCase):
+    def test_typed_key_is_used_for_test_and_not_saved(self):
+        row = MagicMock()
+        row.api_key = "saved-key"
+        db = MagicMock()
+        db.get.return_value = row
+        with patch.object(routes, "_google_list_models", return_value=["gemini-3.8-flash"]) as listed:
+            result = routes._google_models_response(db, "tenant-1", "typed-key")
+        listed.assert_called_once_with("typed-key")
+        self.assertEqual(result, {"provider": "google", "models": ["gemini-3.8-flash"]})
+        self.assertFalse(db.add.called)
+        self.assertFalse(db.commit.called)
+
+    def test_without_typed_key_uses_saved_key(self):
+        row = MagicMock()
+        row.api_key = "saved-key"
+        db = MagicMock()
+        db.get.return_value = row
+        with patch.object(routes, "_google_list_models", return_value=["gemini-3.8-flash"]) as listed:
+            routes._google_models_response(db, "tenant-1", "   ")
+        listed.assert_called_once_with("saved-key")
+
+
 if __name__ == "__main__":
     unittest.main()
