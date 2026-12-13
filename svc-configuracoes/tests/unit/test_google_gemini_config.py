@@ -38,11 +38,13 @@ class GoogleGeminiConfigTests(unittest.TestCase):
         with patch.object(routes.urllib.request, "urlopen", return_value=_fake_response({"candidates": []})):
             self.assertEqual(routes._provider_response("google", "k", "gemini-3.8-flash", "s", [], 10), "")
 
-    def test_env_key_takes_precedence_over_stored_key(self):
+    def test_stored_key_takes_precedence_over_env(self):
         with patch.dict("os.environ", {"KEALEX_GEMINI_API_KEY": "env-key"}):
-            self.assertEqual(routes._google_api_key("stored-key"), "env-key")
-        with patch.dict("os.environ", {"KEALEX_GEMINI_API_KEY": ""}):
             self.assertEqual(routes._google_api_key("stored-key"), "stored-key")
+        with patch.dict("os.environ", {"KEALEX_GEMINI_API_KEY": "env-key"}):
+            self.assertEqual(routes._google_api_key(None), "env-key")
+        with patch.dict("os.environ", {"KEALEX_GEMINI_API_KEY": ""}):
+            self.assertEqual(routes._google_api_key("  stored-key  "), "stored-key")
 
     def test_missing_key_is_rejected(self):
         with patch.dict("os.environ", {"KEALEX_GEMINI_API_KEY": ""}):

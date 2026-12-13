@@ -362,10 +362,10 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 def _google_api_key(stored_key: Optional[str]) -> str:
-    """Chave do Gemini lida no backend: variavel de ambiente tem prioridade; a chave salva e fallback."""
-    key = (os.getenv("KEALEX_GEMINI_API_KEY") or "").strip() or (stored_key or "").strip()
+    """Chave do Gemini: a chave salva no banco (cfg_ia_providers) tem prioridade; a variavel de ambiente e apenas fallback."""
+    key = (stored_key or "").strip() or (os.getenv("KEALEX_GEMINI_API_KEY") or "").strip()
     if not key:
-        raise HTTPException(400, "Configure a variavel KEALEX_GEMINI_API_KEY no backend ou informe a chave API do Google (Gemini).")
+        raise HTTPException(400, "Salve a chave API do Google (Gemini) na configuracao de IA do admin.")
     return key
 
 def _google_list_models(api_key: str) -> list[str]:
