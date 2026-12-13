@@ -22,7 +22,7 @@ from app.application.use_cases.ai_policy import _assert_ai_menu, _effective_ai_p
 from app.application.use_cases.user_api_keys import _current_api_key_owner, _decrypt_user_api_key, _encrypt_user_api_key, _user_api_key_json, _validate_user_api_key
 from app.infrastructure.database.models.configuration_model import AIPlanPolicy, AIUserPolicy, AITokenUsage, AgenteIA, CfgCdn, CfgDatabase, CfgGeral, CfgIa, CfgIaProvider, CfgNotificacoes, CfgSeguranca, CfgUsuarios, DriveSource, IndexacaoArquivos, UserApiKey
 from app.infrastructure.database.session import get_db
-from app.api.schemas.configuration_schema import GeralIn, CdnIn, DatabaseIn, UserApiKeyCreate, UserApiKeyUpdate, IaIn, IaProviderIn, IaChatMessage, IaChatIn, UsuariosIn, SegurancaIn, NotificacoesIn
+from app.api.schemas.configuration_schema import GeralIn, CdnIn, DatabaseIn, UserApiKeyCreate, UserApiKeyUpdate, IaIn, IaProviderIn, GoogleModelosIn, IaChatMessage, IaChatIn, UsuariosIn, SegurancaIn, NotificacoesIn
 
 router = APIRouter()
 
@@ -297,15 +297,23 @@ def save_ia_provedor(provider: str, body: IaProviderIn, db: Session = Depends(ge
     result["configured"] = bool(result.pop("api_key", None))
     return result
 
-@router.get("/k1/lex/configuracoes/ia/provedores/google/modelos")
-def get_google_modelos(db: Session = Depends(get_db), payload=Depends(require_admin)):
-    """Lista modelos Gemini no servidor; a chave do Google nunca vai para o navegador."""
-    tenant_id = payload.get("tenant_id")
+def _google_models_response(db: Session, tenant_id: str, typed_key: Optional[str]) -> dict:
+    """Lista modelos Gemini. A chave digitada (teste) tem prioridade; sem ela, usa a chave salva no banco. Nada e gravado."""
     row = db.get(CfgIaProvider, (tenant_id, "google"))
-    models = _google_list_models(_google_api_key(row.api_key if row else None))
+    models = _google_list_models(_google_api_key((typed_key or "").strip() or (row.api_key if row else None)))
     if not models:
         raise HTTPException(502, "O Google nao retornou modelos compativeis com chat.")
     return {"provider": "google", "models": models}
+
+@router.get("/k1/lex/configuracoes/ia/provedores/google/modelos")
+def get_google_modelos(db: Session = Depends(get_db), payload=Depends(require_admin)):
+    """Lista modelos Gemini no servidor com a chave salva; a chave do Google nunca vai para o navegador."""
+    return _google_models_response(db, payload.get("tenant_id"), None)
+
+@router.post("/k1/lex/configuracoes/ia/provedores/google/modelos")
+def post_google_modelos(body: GoogleModelosIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
+    """Lista modelos Gemini testando a chave digitada no painel, sem salva-la."""
+    return _google_models_response(db, payload.get("tenant_id"), body.api_key)
 
 @router.post("/k1/lex/configuracoes/ia/provedor-ativo/{provider}")
 def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=Depends(require_admin)):

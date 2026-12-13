@@ -63,6 +63,10 @@ class IaProviderIn(BaseModel):
     system_prompt: Optional[str] = None
     ativo: Optional[bool] = None
 
+class GoogleModelosIn(BaseModel):
+    # Chave digitada no painel para teste; nao e gravada. Vazia usa a chave salva no banco.
+    api_key: Optional[str] = None
+
 class IaChatMessage(BaseModel):
     role: str
     content: str
