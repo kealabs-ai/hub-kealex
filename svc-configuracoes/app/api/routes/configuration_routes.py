@@ -272,7 +272,9 @@ def save_ia_provedor(provider: str, body: IaProviderIn, db: Session = Depends(ge
             raise HTTPException(400, "Use o endpoint oficial https://api.openai.com/v1 da OpenAI.")
         data["endpoint_url"] = endpoint or None
     row = db.get(CfgIaProvider, (tenant_id, provider))
-    if provider == "google" and ("modelo" in data or "api_key" in data):
+    # O formulario sempre envia o modelo; so testa no Gemini quando a chave ou o modelo realmente mudam.
+    model_changed = "modelo" in data and (row is None or data["modelo"] != row.modelo)
+    if provider == "google" and ("api_key" in data or model_changed):
         # Testa o modelo com uma chamada minima antes de gravar qualquer alteracao.
         stored_key = data.get("api_key") or (row.api_key if row else None)
         _google_validate_model(_google_api_key(stored_key), data.get("modelo") or (row.modelo if row else IA_DEFAULT_MODELS[provider]))
