@@ -399,8 +399,13 @@ def _request_ai(db: Session, tenant_id: str, user_id: str, history, documents, q
         if not row or not row.get("ativo") or not (row.get("publico") or row.get("owner_user_id") == user_id): raise HTTPException(404, "Agente não encontrado ou sem acesso.")
         config = dict(row)
     else:
-        row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
-        config = dict(row) if row else None
+        # Mesma prioridade do chat (/ia): chave pessoal ativa do usuario; sem ela, a configuracao do administrador.
+        personal = db.execute(text("SELECT provider, model FROM user_api_keys WHERE tenant_id=:tenant_id AND user_id=:user_id AND is_active=1 LIMIT 1"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
+        if personal:
+            config = {"provider": personal["provider"], "modelo": personal["model"], "api_key": None, "ativo": True}
+        else:
+            row = db.execute(text("SELECT provider, api_key, modelo, system_prompt, max_tokens, ativo FROM cfg_ia WHERE tenant_id=:tenant_id"), {"tenant_id": tenant_id}).mappings().first()
+            config = dict(row) if row else None
     if not config or not config.get("ativo", True): raise HTTPException(400, "A IA não está configurada para esta organização.")
     provider, model, api_key = str(config.get("provider") or "").lower(), config.get("modelo"), config.get("api_key")
     def personal_key(provider_name, model_name):
