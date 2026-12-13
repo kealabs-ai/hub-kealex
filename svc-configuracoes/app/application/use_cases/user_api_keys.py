@@ -31,6 +31,11 @@ def _validate_tipo_chave_ia(tipo: str) -> str:
     return tipo
 
 def _validate_user_api_key(provider: str, value: str):
+    if provider == "google":
+        # Chaves Gemini nao tem formato fixo; a validacao real e o proprio Gemini aceitar a chave (ver _confirm_google_key).
+        if not value:
+            raise HTTPException(400, "Informe a chave API do Google.")
+        return
     prefixes = {"cerebras": ("csk-",), "groq": ("gsk-", "gsk_"), "openai": ("sk-",), "google": ("AIza",), "claude": ("sk-ant-",), "deepseek": ("sk-",)}
     if provider not in prefixes or not value.startswith(prefixes[provider]):
         raise HTTPException(400, f"A chave API informada nÃ£o corresponde ao provedor '{provider}'.")

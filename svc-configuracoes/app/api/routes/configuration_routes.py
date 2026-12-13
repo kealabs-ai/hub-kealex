@@ -121,6 +121,16 @@ def _assert_personal_ai_keys(db: Session, payload):
     _assert_ai_menu(db, payload, "/configuracoes/ia")
 
 
+def _confirm_google_key(api_key: str):
+    """Confirma com o Gemini que a chave e aceita antes de gravar a credencial."""
+    try:
+        _google_list_models(api_key)
+    except HTTPException as exc:
+        if exc.status_code == 502:
+            raise HTTPException(400, "O Google (Gemini) não aceitou esta chave ou não respondeu. Confira a chave e tente novamente.") from exc
+        raise
+
+
 @router.get("/k1/lex/configuracoes/ia/minhas-chaves")
 def list_my_ia_keys(db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
@@ -141,6 +151,8 @@ def create_my_ia_key(body: UserApiKeyCreate, db: Session = Depends(get_db), payl
     else:
         model = ""  # chave de provedor: sem modelo especifico; o chat usa o padrao do provedor
     _validate_user_api_key(body.provider, body.api_key.strip())
+    if body.provider == "google":
+        _confirm_google_key(body.api_key.strip())
     if db.query(UserApiKey).filter_by(user_id=user_id, provider=body.provider, model=model).first():
         raise HTTPException(409, "JÃ¡ existe uma chave cadastrada para este provedor e modelo.")
     if body.is_active:
@@ -169,6 +181,8 @@ def update_my_ia_key(key_id: str, body: UserApiKeyUpdate, db: Session = Depends(
         raise HTTPException(409, "JÃ¡ existe uma chave cadastrada para este provedor e modelo.")
     secret = body.api_key.strip() if body.api_key and body.api_key.strip() else _decrypt_user_api_key(row.api_key_encrypted)
     _validate_user_api_key(provider, secret)
+    if provider == "google" and body.api_key and body.api_key.strip():
+        _confirm_google_key(secret)
     if body.is_active is True:
         db.query(UserApiKey).filter(UserApiKey.user_id == user_id, UserApiKey.tenant_id == tenant_id, UserApiKey.id != row.id, UserApiKey.is_active.is_(True)).update({"is_active": False}, synchronize_session=False)
     row.provider, row.model, row.api_key_encrypted = provider, model, _encrypt_user_api_key(secret)
