@@ -752,15 +752,6 @@ def get_conversation(conversation_id: str, db: Session = Depends(get_db), payloa
 def delete_conversation(conversation_id: str, db: Session = Depends(get_db), payload=Depends(require_lawyer)):
     tenant_id, user_id = _owner(payload)
     conversation = _conversation(db, conversation_id, tenant_id, user_id)
-    documents = _chunks_for(db, conversation.id, tenant_id, user_id)
-    drive_documents = [document for document in documents if document.drive_file_id]
-    if drive_documents:
-        client = _google_drive_client(_google_drive_connection(db, tenant_id, user_id))
-        try:
-            for document in drive_documents:
-                client.delete(document.drive_file_id)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     db.query(AnaliseDocumento).filter_by(conversa_id=conversation.id, tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     db.query(AnaliseMensagem).filter_by(conversa_id=conversation.id, tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     db.delete(conversation)
@@ -772,9 +763,7 @@ def delete_conversation(conversation_id: str, db: Session = Depends(get_db), pay
 async def upload_document(conversation_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), payload=Depends(require_lawyer)):
     tenant_id, user_id = _owner(payload)
     conversation = _conversation(db, conversation_id, tenant_id, user_id)
-    # O Google Drive é opcional: quando conectado, o original é arquivado na pasta do usuário;
-    # sem conexão, apenas o texto extraído fica registrado para a análise.
-    connection = db.query(GoogleDriveCredential).filter_by(tenant_id=tenant_id, user_id=user_id).first()
+    # A análise usa apenas o texto extraído do documento; nenhuma credencial do Google Drive é consultada.
     raw_name = os.path.basename((file.filename or "documento").replace("\\", "/"))
     name = "".join(char for char in raw_name if char.isprintable() and char not in "/\\")[:255].strip()
     extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
@@ -791,21 +780,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
     except ScannerUnavailableError:
         raise HTTPException(503, "Verificacao antimalware indisponivel; tente novamente mais tarde") from None
     chunks, page_count = await run_in_threadpool(_extract_file, extension, data)
-    mime_types = {
-        "pdf": "application/pdf",
-        "doc": "application/msword",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "txt": "text/plain",
-        "md": "text/markdown",
-    }
-    drive_client = None
-    drive_file = None
-    if connection:
-        drive_client = _google_drive_client(connection)
-        try:
-            drive_file = await run_in_threadpool(drive_client.upload, name or f"documento.{extension}", mime_types[extension], data)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     document = AnaliseDocumento(
         id=str(uuid.uuid4()),
         tenant_id=tenant_id,
@@ -816,8 +790,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
         tamanho_bytes=len(data),
         paginas=page_count,
         chunks_json=json.dumps(chunks, ensure_ascii=False),
-        drive_file_id=drive_file["id"] if drive_file else None,
-        drive_web_view_link=(drive_file.get("webViewLink") or None) if drive_file else None,
     )
     db.add(document)
     if conversation.titulo == "Nova análise documental":
@@ -828,16 +800,6 @@ async def upload_document(conversation_id: str, file: UploadFile = File(...), db
         db.refresh(document)
     except SQLAlchemyError as exc:
         db.rollback()
-        if not drive_file:
-            raise HTTPException(500, "Não foi possível registrar o documento na análise.") from exc
-        try:
-            await run_in_threadpool(drive_client.delete, drive_file["id"])
-        except GoogleDriveError as cleanup_exc:
-            logger.error("Google Drive cleanup failed type=%s", type(cleanup_exc).__name__)
-            raise HTTPException(
-                502,
-                "O arquivo chegou ao Google Drive, mas o Kealex não conseguiu registrar a análise. Verifique a pasta configurada.",
-            ) from exc
         raise HTTPException(500, "Não foi possível registrar o documento na análise.") from exc
     return _document_dict(document)
 
@@ -849,12 +811,6 @@ def delete_document(conversation_id: str, document_id: str, db: Session = Depend
     document = db.query(AnaliseDocumento).filter_by(id=document_id, conversa_id=conversation_id, tenant_id=tenant_id, user_id=user_id).first()
     if not document:
         raise HTTPException(404, "Documento não encontrado nesta análise.")
-    if document.drive_file_id:
-        client = _google_drive_client(_google_drive_connection(db, tenant_id, user_id))
-        try:
-            client.delete(document.drive_file_id)
-        except GoogleDriveError as exc:
-            _google_drive_error(exc)
     db.delete(document)
     db.commit()
     return {"ok": True}
