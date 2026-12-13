@@ -112,9 +112,11 @@ from app.application.use_cases.user_api_keys import (_current_api_key_owner, _de
 
 
 
+PERSONAL_AI_KEY_ROLES = ("advogado", "admin")
+
 def _assert_personal_ai_keys(db: Session, payload):
-    # Advogados cadastram as proprias chaves de modelo sem depender do menu liberado no plano.
-    if str(payload.get("role") or "") == "advogado":
+    # Advogados e admins cadastram as proprias chaves sem depender do menu liberado no plano.
+    if str(payload.get("role") or "") in PERSONAL_AI_KEY_ROLES:
         return
     _assert_ai_menu(db, payload, "/configuracoes/ia")
 
@@ -331,9 +333,15 @@ def get_google_modelos(db: Session = Depends(get_db), payload=Depends(require_ad
     return _google_models_response(db, payload.get("tenant_id"), None)
 
 @router.post("/k1/lex/configuracoes/ia/provedores/google/modelos")
-def post_google_modelos(body: GoogleModelosIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
-    """Lista modelos Gemini testando a chave digitada no painel, sem salva-la."""
-    return _google_models_response(db, payload.get("tenant_id"), body.api_key)
+def post_google_modelos(body: GoogleModelosIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+    """Lista modelos Gemini testando a chave digitada, sem salva-la.
+    Usuarios sem papel admin so validam a propria chave digitada; nunca usam a chave salva do escritorio."""
+    if str(payload.get("role") or "") not in PERSONAL_AI_KEY_ROLES:
+        raise HTTPException(403, "Papel sem permissao para validar chaves de IA.")
+    typed_key = (body.api_key or "").strip()
+    if payload.get("role") != "admin" and not typed_key:
+        raise HTTPException(400, "Informe a chave API do Google para validar os modelos.")
+    return _google_models_response(db, payload.get("tenant_id"), typed_key or None)
 
 @router.post("/k1/lex/configuracoes/ia/provedor-ativo/{provider}")
 def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=Depends(require_admin)):
