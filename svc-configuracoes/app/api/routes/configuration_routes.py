@@ -331,9 +331,13 @@ def get_google_modelos(db: Session = Depends(get_db), payload=Depends(require_ad
     return _google_models_response(db, payload.get("tenant_id"), None)
 
 @router.post("/k1/lex/configuracoes/ia/provedores/google/modelos")
-def post_google_modelos(body: GoogleModelosIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
-    """Lista modelos Gemini testando a chave digitada no painel, sem salva-la."""
-    return _google_models_response(db, payload.get("tenant_id"), body.api_key)
+def post_google_modelos(body: GoogleModelosIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
+    """Lista modelos Gemini testando a chave digitada, sem salva-la.
+    Usuarios sem papel admin so validam a propria chave digitada; nunca usam a chave salva do escritorio."""
+    typed_key = (body.api_key or "").strip()
+    if payload.get("role") != "admin" and not typed_key:
+        raise HTTPException(400, "Informe a chave API do Google para validar os modelos.")
+    return _google_models_response(db, payload.get("tenant_id"), typed_key or None)
 
 @router.post("/k1/lex/configuracoes/ia/provedor-ativo/{provider}")
 def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=Depends(require_admin)):
