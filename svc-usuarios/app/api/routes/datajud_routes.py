@@ -1,12 +1,10 @@
-import json
-from urllib.error import HTTPError as UrlHTTPError, URLError
-from urllib.request import Request as UrlRequest, urlopen
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.api.dependencies import legal_resource_guard
 from app.api.schemas.user_schema import ConsultaDataJudIn
 from app.infrastructure.database.models.user_model import Usuario, UsuarioChavePublica
 from app.infrastructure.database.session import get_db
+from app.infrastructure.datajud_client import consultar_datajud
 
 router = APIRouter()
 
@@ -69,30 +67,4 @@ def consultar_processo_datajud(
     # Release the MySQL transaction before waiting on the external DataJud API.
     db.rollback()
 
-    request_body = json.dumps({
-        "query": {"match": {"numeroProcesso": numero}},
-        "size": 1,
-    }).encode("utf-8")
-    request = UrlRequest(
-        f"https://api-publica.datajud.cnj.jus.br/api_publica_{alias}/_search",
-        data=request_body,
-        headers={
-            "Authorization": f"APIKey {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-
-    try:
-        with urlopen(request, timeout=25) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except UrlHTTPError as exc:
-        if exc.code in (401, 403):
-            raise HTTPException(502, "O DataJud recusou a chave pública. Confira a chave cadastrada no Perfil.") from exc
-        if exc.code == 429:
-            raise HTTPException(503, "O DataJud está recebendo muitas consultas. Tente novamente em instantes.") from exc
-        raise HTTPException(502, f"O DataJud respondeu com erro ({exc.code}).") from exc
-    except (URLError, TimeoutError) as exc:
-        raise HTTPException(502, "Não foi possível conectar ao DataJud no momento. Tente novamente em instantes.") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(502, "O DataJud retornou uma resposta inválida.") from exc
+    return consultar_datajud(alias, api_key, numero)
