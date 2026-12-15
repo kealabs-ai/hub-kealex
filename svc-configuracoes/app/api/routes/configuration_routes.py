@@ -386,6 +386,9 @@ def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=
 
 
 
+# Respostas longas (analises de textos extensos) podem passar de 2 minutos. O gateway e o frontend tem limites acima deste.
+PROVIDER_TIMEOUT_SECONDS = 240
+
 def _openai_response(api_key: str, model: str, system_prompt: str, messages: list[dict], max_tokens: int, endpoint_url: Optional[str]) -> str:
     base = (endpoint_url or "https://api.openai.com/v1").rstrip("/")
     if base != "https://api.openai.com/v1":
@@ -397,7 +400,7 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with urllib.request.urlopen(request, timeout=PROVIDER_TIMEOUT_SECONDS) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # Provider bodies can echo prompts, documents, or credentials. Do not expose them.
@@ -471,7 +474,7 @@ def _provider_response(provider: str, api_key: str, model: str, system_prompt: s
     headers.update({"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Kealex-AI/1.0"})
     request = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with urllib.request.urlopen(request, timeout=PROVIDER_TIMEOUT_SECONDS) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
@@ -498,14 +501,37 @@ def _record_ai_usage(db: Session, tenant_id: str, user_id: str, messages: list, 
         db.add(AITokenUsage(tenant_id=tenant_id, user_id=user_id, period=period, tokens_used=used))
     db.commit()
 
+# Limites do chat. Texto acima do limite e recusado (413), nunca cortado em silencio.
+CHAT_MESSAGE_MAX_CHARS = 32000
+# Orcamento total do historico enviado ao provedor. Historico sem limite estoura o contexto do modelo (erro do provedor, devolvido como 502).
+CHAT_HISTORY_MAX_CHARS = 60000
+
+def _trim_chat_history(items: list[dict]) -> list[dict]:
+    """Mantem a mensagem mais recente e o historico mais novo que cabe no orcamento de caracteres."""
+    kept: list[dict] = []
+    budget = CHAT_HISTORY_MAX_CHARS
+    for item in reversed(items):
+        content = str(item["content"])[:CHAT_MESSAGE_MAX_CHARS]
+        if kept and len(content) > budget:
+            break
+        budget -= len(content)
+        kept.append({"role": item["role"], "content": content})
+    kept.reverse()
+    # Alguns provedores (ex.: Claude) exigem que a conversa comece com uma mensagem do usuario.
+    while len(kept) > 1 and kept[0]["role"] != "user":
+        kept.pop(0)
+    return kept
+
 @router.post("/k1/lex/configuracoes/ia/chat")
 def chat_ia(body: IaChatIn, db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
     _assert_ai_menu(db, payload, "/ia")
     personal_active = db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, is_active=True).first()
-    messages = [{"role": m.role, "content": m.content[:32000]} for m in body.messages[-50:] if m.role in ("user", "assistant")]
+    if body.messages and body.messages[-1].role == "user" and len(body.messages[-1].content) > CHAT_MESSAGE_MAX_CHARS:
+        raise HTTPException(413, f"O texto tem {len(body.messages[-1].content)} caracteres; o limite do chat e {CHAT_MESSAGE_MAX_CHARS}. Anexe o documento ou divida o texto em partes.")
+    messages = _trim_chat_history([{"role": m.role, "content": m.content} for m in body.messages[-50:] if m.role in ("user", "assistant")])
     if not messages or messages[-1]["role"] != "user":
-        raise HTTPException(400, "A ÃƒÂºltima mensagem deve ser do usuÃƒÂ¡rio.")
+        raise HTTPException(400, "A última mensagem deve ser do usuário.")
     if body.agente_id:
         config = db.query(AgenteIA).filter(AgenteIA.id == body.agente_id, AgenteIA.tenant_id == tenant_id, AgenteIA.ativo == True, ((AgenteIA.publico == True) | (AgenteIA.owner_user_id == user_id))).first()
         if not config:
