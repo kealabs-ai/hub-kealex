@@ -17,6 +17,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies import auth_guard
+from app.infrastructure import rag_client
+from tests.fake_rag import FakeRag
 from app.infrastructure.database.models.analysis_model import (
     AnaliseConversa,
     AnaliseDocumento,
@@ -38,6 +40,13 @@ class GoogleDriveRouteTests(unittest.TestCase):
         Base.metadata.create_all(engine)
         test_session = sessionmaker(bind=engine, autocommit=False, autoflush=False)
         actor = {"id": "user-1", "tenant_id": "tenant-1"}
+        fake_rag = FakeRag()
+        rag_patches = [
+            patch.object(rag_client, name, getattr(fake_rag, name))
+            for name in ("index_document", "search", "delete_document")
+        ]
+        for rag_patch in rag_patches:
+            rag_patch.start()
 
         def override_get_db():
             db = test_session()
@@ -60,7 +69,7 @@ class GoogleDriveRouteTests(unittest.TestCase):
         }
         try:
             with patch.object(Base.metadata, "create_all"):
-                with TestClient(app) as client:
+                with TestClient(app, headers={"Authorization": "Bearer drive-test-token"}) as client:
                     base = "/k1/lex/analise-documentos"
                     config_path = f"{base}/configuracoes/google-drive"
                     self.assertEqual(client.get(config_path).json()["configurado"], False)
@@ -213,6 +222,8 @@ class GoogleDriveRouteTests(unittest.TestCase):
                     self.assertEqual(client.get(config_path).json()["configurado"], False)
                     self.assertEqual(client.delete(config_path).status_code, 400)
         finally:
+            for rag_patch in rag_patches:
+                rag_patch.stop()
             app.dependency_overrides.clear()
             engine.dispose()
 

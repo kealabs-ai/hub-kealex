@@ -246,6 +246,45 @@ class RagRoutesTests(unittest.TestCase):
         self.assertEqual(result.json()["resultados"], [])
         self.assertEqual(self.store.search_calls, [])
 
+    def test_search_restricted_to_requested_document_ids(self):
+        headers = _token(ADMIN_A, TENANT_A, "admin")
+        first = self._index(headers, "Contrato A", "cláusula de honorários do contrato A").json()["id"]
+        second = self._index(headers, "Contrato B", "cláusula de honorários do contrato B").json()["id"]
+
+        result = self.client.post(
+            "/k1/lex/rag/busca",
+            json={"pergunta": "honorários", "documentoIds": [second]},
+            headers=headers,
+        )
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.store.search_calls[-1]["file_ids"], [second])
+        self.assertNotIn(first, self.store.search_calls[-1]["file_ids"])
+
+    def test_empty_document_ids_returns_nothing_without_store_call(self):
+        headers = _token(ADMIN_A, TENANT_A, "admin")
+        self._index(headers, "Contrato", "cláusula de honorários")
+        calls_before = len(self.store.search_calls)
+
+        result = self.client.post("/k1/lex/rag/busca", json={"pergunta": "honorários", "documentoIds": []}, headers=headers)
+
+        self.assertEqual(result.json()["resultados"], [])
+        self.assertEqual(len(self.store.search_calls), calls_before)
+
+    def test_document_ids_outside_scope_are_ignored(self):
+        advogado_1 = _token(ADV_1, TENANT_A, "advogado")
+        foreign = self._index(advogado_1, "Doc do advogado 1", "contrato do advogado um").json()["id"]
+        calls_before = len(self.store.search_calls)
+
+        result = self.client.post(
+            "/k1/lex/rag/busca",
+            json={"pergunta": "contrato", "documentoIds": [foreign]},
+            headers=_token(ADV_2, TENANT_A, "advogado"),
+        )
+
+        self.assertEqual(result.json()["resultados"], [])
+        self.assertEqual(len(self.store.search_calls), calls_before)
+
     def test_search_outage_returns_503(self):
         headers = _token(ADMIN_A, TENANT_A, "admin")
         self._index(headers, "Contrato", "cláusula de honorários")

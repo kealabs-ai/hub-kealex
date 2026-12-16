@@ -28,6 +28,8 @@ class AnaliseDocumento(Base):
     chunks_json = Column(LONG_TEXT, nullable=False)
     drive_file_id = Column(String(255), nullable=True)
     drive_web_view_link = Column(String(1000), nullable=True)
+    # Id do documento no svc-kea-rag. Nulo apenas em documentos anteriores à integração com o RAG.
+    rag_documento_id = Column(String(36), nullable=True, index=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 

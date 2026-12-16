@@ -80,3 +80,13 @@ Both `svc-documentos` and the central fallback now record `link_replay` when an 
 
 ## Authoritative file size for document metadata - 2026-11-27
 Both the canonical `svc-documentos` writer and central compatibility fallback now derive `documentos.tamanho_bytes` from `kealex_stored_files.size_bytes` after validating file owner, tenant, process and active state. Client-supplied size remains accepted for HTTP compatibility but is not persisted as authoritative metadata. Regression tests deliberately submit a mismatched value; central tests passed 13/13, canonical scope tests 18/18, and the cross-service vertical upload/retry/link/list/download flow passed 1/1. No schema change, shared DB access, migration or deploy occurred. The update depends on the existing file-metadata schema and remains behind isolated MySQL/profile gates.
+
+## Análise documental e svc-kea-rag
+
+Cada documento enviado à análise é indexado no `svc-kea-rag` (rede interna) com o texto extraído; o `rag_documento_id` fica em `analise_documentos_arquivos`. A pergunta busca trechos restritos aos ids da própria conversa, e a citação usa o nome do documento gravado no MySQL. O token da sessão é repassado ao RAG, que valida tenant, papel e escopo.
+
+Configuração: `KEALEX_RAG_BASE_URL` (padrão no compose `http://kealex-svc-kea-rag:8000`) e `KEALEX_RAG_TIMEOUT_SECONDS` (padrão `60`). Sem URL, uploads e perguntas falham fechados com HTTP 503. Textos acima de 200.000 caracteres são recusados com HTTP 413 antes da indexação.
+
+Falhas: indisponibilidade do RAG retorna 503 sem detalhes de rede. Se a gravação no MySQL falhar após a indexação, o documento é removido do RAG (compensação). Remover documento ou conversa apaga primeiro no RAG e só depois no MySQL, então repetir a operação após falha é seguro. Documentos anteriores à migração `migrations/add_rag_analise_documentos.sql` têm `rag_documento_id` nulo e usam o texto local. Aplique a migração antes de publicar.
+
+Limitação conhecida: sem limpeza periódica, um crash entre a indexação e o commit pode deixar um documento órfão no RAG.
