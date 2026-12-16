@@ -366,6 +366,45 @@ services:
       - easypanel
       - kealex-internal
 
+  # RAG interno: sem rota pública no gateway. Aplicar migrations/20261215_criar_tabelas_rag.sql antes do deploy.
+  kealex-svc-kea-rag:
+    build: ./svc-kea-rag
+    image: kealex/svc-kea-rag:latest
+    container_name: kealex-svc-kea-rag
+    environment:
+      - KEALEX_SECRET_KEY=${KEALEX_SECRET_KEY:-${KEALEX_JWT_SECRET}}
+      - KEALEX_DB_HOST=${KEALEX_DB_HOST}
+      - KEALEX_DB_PORT=${KEALEX_DB_PORT:-3306}
+      - KEALEX_DB_NAME=${KEALEX_DB_NAME}
+      - KEALEX_DB_USER=${KEALEX_DB_USER}
+      - KEALEX_DB_PASSWORD=${KEALEX_DB_PASSWORD}
+      - KEALEX_DB_POOL_SIZE=${KEALEX_DB_POOL_SIZE:-2}
+      - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
+      - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
+      - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      - KEALEX_CORS_ALLOWED_ORIGINS=${KEALEX_CORS_ALLOWED_ORIGINS:-}
+      - KEALEX_RAG_EMBEDDING_API_KEY=${KEALEX_RAG_EMBEDDING_API_KEY:-}
+      - KEALEX_RAG_EMBEDDING_BASE_URL=${KEALEX_RAG_EMBEDDING_BASE_URL:-}
+      - KEALEX_RAG_EMBEDDING_MODEL=${KEALEX_RAG_EMBEDDING_MODEL:-}
+      - KEALEX_WEAVIATE_HTTP_HOST=${KEALEX_WEAVIATE_HTTP_HOST:-}
+      - KEALEX_WEAVIATE_HTTP_PORT=${KEALEX_WEAVIATE_HTTP_PORT:-8080}
+      - KEALEX_WEAVIATE_GRPC_HOST=${KEALEX_WEAVIATE_GRPC_HOST:-}
+      - KEALEX_WEAVIATE_GRPC_PORT=${KEALEX_WEAVIATE_GRPC_PORT:-50051}
+      - KEALEX_WEAVIATE_API_KEY=${KEALEX_WEAVIATE_API_KEY:-}
+      - KEALEX_WEAVIATE_SECURE=${KEALEX_WEAVIATE_SECURE:-false}
+      - KEALEX_WEAVIATE_TIMEOUT_SECONDS=${KEALEX_WEAVIATE_TIMEOUT_SECONDS:-30}
+      - KEALEX_RAG_CHUNK_MAX_CHARS=${KEALEX_RAG_CHUNK_MAX_CHARS:-1200}
+      - KEALEX_RAG_CHUNK_OVERLAP_CHARS=${KEALEX_RAG_CHUNK_OVERLAP_CHARS:-150}
+      - KEALEX_RAG_HYBRID_ALPHA=${KEALEX_RAG_HYBRID_ALPHA:-0.5}
+    networks:
+      - kealex-internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
   kealex-svc-prazos:
     build: ./svc-prazos
     image: kealex/svc-prazos:latest
