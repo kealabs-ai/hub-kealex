@@ -809,6 +809,9 @@ services:
       - KEALEX_DB_MAX_OVERFLOW=${KEALEX_DB_MAX_OVERFLOW:-1}
       - KEALEX_DB_POOL_TIMEOUT=${KEALEX_DB_POOL_TIMEOUT:-10}
       - KEALEX_DATABASE_URL=${KEALEX_DATABASE_URL:-}
+      # svc-kea-rag (rede interna): indexação e busca da análise documental. Sem URL, a análise falha fechada.
+      - KEALEX_RAG_BASE_URL=${KEALEX_RAG_BASE_URL:-http://kealex-svc-kea-rag:8000}
+      - KEALEX_RAG_TIMEOUT_SECONDS=${KEALEX_RAG_TIMEOUT_SECONDS:-60}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=easypanel"

@@ -25,6 +25,7 @@ def buscar_trechos(
         vector_store=vector_store,
         pergunta=body.pergunta,
         processo_id=body.processoId,
+        documento_ids=body.documentoIds,
         limit=body.limite,
         embedder=embedder,
         alpha=RAG_HYBRID_ALPHA,

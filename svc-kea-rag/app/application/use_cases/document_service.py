@@ -164,6 +164,7 @@ def search_chunks(
     limit: int,
     embedder: Embedder,
     alpha: float,
+    documento_ids: Optional[list[str]] = None,
 ) -> list[dict]:
     """O escopo sai do MySQL; o Weaviate só recebe os file_ids autorizados e o tenant do solicitante."""
     _require_document_role(payload)
@@ -171,12 +172,13 @@ def search_chunks(
     if processo_id:
         ensure_processo_in_scope(db, processo_id, payload)
 
-    documentos = (
-        _scoped_query(db, payload, processo_id)
-        .order_by(RagDocumento.created_at.desc())
-        .limit(MAX_SCOPE_DOCUMENTS)
-        .all()
-    )
+    if documento_ids is not None and not documento_ids:
+        # Lista vazia significa "nenhum documento": não consulta o Weaviate.
+        return []
+    consulta = _scoped_query(db, payload, processo_id)
+    if documento_ids is not None:
+        consulta = consulta.filter(RagDocumento.id.in_(documento_ids))
+    documentos = consulta.order_by(RagDocumento.created_at.desc()).limit(MAX_SCOPE_DOCUMENTS).all()
     if not documentos:
         logger.info("rag.search_completed results=0 tenant_id=%s", tenant_id)
         return []
