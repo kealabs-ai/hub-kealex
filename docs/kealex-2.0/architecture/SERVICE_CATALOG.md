@@ -24,6 +24,7 @@ Compose declarations inspected 2026-11-25; runtime health and replica state were
 | svc-arquivos | Private bytes, tenant/user scoped upload/list/download/delete, metadata/hash and audit; SQL migration still unapplied |
 | svc-repositorios | Legacy repository/CDN/Drive index and local upload API; declared in default Compose without a public gateway route. No frontend consumer or Nginx upstream was found; ownership/reachability remain unresolved. Its upload endpoint is distinct from canonical svc-arquivos and has fail-closed ClamAV validation in source; scanner/runtime remain unverified. |
 | svc-integracoes | External integrations; mock paid providers in tests |
+| svc-kea-rag | RAG retrieval owner for tenant document chunks and embeddings (`/k1/lex/rag` and `/v1/lex/rag`). MySQL holds the document record and scope; Weaviate (collection `KeaDocumentChunk`, multi-tenant, hybrid search) holds chunks and vectors. Declared in default Compose on the internal network only, without gateway route. Schema in `svc-kea-rag/migrations/20261215_criar_tabelas_rag.sql` is unapplied. Answer generation with an LLM is not implemented. |
 | kealex-svc-auth-worker | Worker role; exact queue responsibility to verify |
 | rabbitmq | Message broker |
 
