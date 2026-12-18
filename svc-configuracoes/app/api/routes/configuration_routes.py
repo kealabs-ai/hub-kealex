@@ -579,6 +579,9 @@ def chat_ia(body: IaChatIn, db: Session = Depends(get_db), payload=Depends(verif
         raise HTTPException(400, f"Configure a chave API e o modelo do provedor {provider}.")
     _validate_model_provider(provider, model)
     system = system_prompt or "Você é um assistente jurídico especializado em direito brasileiro. Responda em português brasileiro."
+    # Libera a conexão do banco antes da chamada externa (pode demorar); o MySQL pode fechá-la
+    # enquanto ociosa. A gravação de uso abaixo abre uma conexão nova, validada pelo pool_pre_ping.
+    db.close()
     if provider == "openai":
         content = _openai_response(api_key, model, system, messages, max_tokens, endpoint_url)
     else:
