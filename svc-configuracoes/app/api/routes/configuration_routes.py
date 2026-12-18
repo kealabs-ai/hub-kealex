@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -139,7 +139,7 @@ def list_my_ia_keys(db: Session = Depends(get_db), payload=Depends(verify_token)
     return [_user_api_key_json(row) for row in rows]
 
 @router.post("/k1/lex/configuracoes/ia/minhas-chaves", status_code=201)
-def create_my_ia_key(body: UserApiKeyCreate, db: Session = Depends(get_db), payload=Depends(verify_token)):
+def create_my_ia_key(body: UserApiKeyCreate, response: Response, db: Session = Depends(get_db), payload=Depends(verify_token)):
     user_id, tenant_id = _current_api_key_owner(payload)
     _assert_personal_ai_keys(db, payload)
     tipo = _validate_tipo_chave_ia(body.tipo)
@@ -153,10 +153,19 @@ def create_my_ia_key(body: UserApiKeyCreate, db: Session = Depends(get_db), payl
     _validate_user_api_key(body.provider, body.api_key.strip())
     if body.provider == "google":
         _confirm_google_key(body.api_key.strip())
-    if db.query(UserApiKey).filter_by(user_id=user_id, provider=body.provider, model=model).first():
-        raise HTTPException(409, "JÃ¡ existe uma chave cadastrada para este provedor e modelo.")
     if body.is_active:
         db.query(UserApiKey).filter_by(user_id=user_id, tenant_id=tenant_id, is_active=True).update({"is_active": False}, synchronize_session=False)
+    existing = db.query(UserApiKey).filter_by(user_id=user_id, provider=body.provider, model=model).first()
+    if existing:
+        # Já existe chave para este provedor e modelo: atualiza a chave em vez de recusar o cadastro.
+        existing.tipo = tipo
+        existing.api_key_encrypted = _encrypt_user_api_key(body.api_key.strip())
+        existing.is_active = body.is_active
+        existing.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(existing)
+        response.status_code = 200
+        return _user_api_key_json(existing)
     row = UserApiKey(tenant_id=tenant_id, user_id=user_id, created_by=user_id, provider=body.provider, tipo=tipo, model=model, api_key_encrypted=_encrypt_user_api_key(body.api_key.strip()), is_active=body.is_active)
     db.add(row)
     db.commit()
