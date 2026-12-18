@@ -5,6 +5,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import KEALEX_DATABASE_URL, TRIAL_DAYS
 from app.infrastructure.database.models.auth_models import Base, Tenant
+from app.infrastructure.database.models import session_models  # noqa: F401  registra user_sessions e auth_audit_log
 from prometheus_client import Gauge
 
 engine = create_engine(KEALEX_DATABASE_URL, pool_pre_ping=True, pool_recycle=280,

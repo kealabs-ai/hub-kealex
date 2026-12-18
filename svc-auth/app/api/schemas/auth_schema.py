@@ -4,6 +4,7 @@ from typing import Literal
 class LoginIn(BaseModel):
     email: EmailStr
     senha: str
+    rememberMe: bool = False
 
 class RegisterIn(BaseModel):
     nome:     str
