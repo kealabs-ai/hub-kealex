@@ -25,7 +25,8 @@ def load_token_config() -> TokenConfig:
     return TokenConfig(
         secret=KEALEX_SECRET_KEY,
         issuer=(os.getenv("JWT_ISSUER") or "svc-auth").strip(),
-        audience=(os.getenv("JWT_AUDIENCE") or "kealex").strip(),
+        # Sem audience: o token não carrega `aud` (ver shared/kealex_auth). JWT_AUDIENCE não é lida.
+        audience=None,
         access_ttl=timedelta(minutes=_positive_int("JWT_ACCESS_TTL_MIN", 15)),
         algorithm="HS256",
     )

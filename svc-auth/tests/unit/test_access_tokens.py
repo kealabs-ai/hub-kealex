@@ -162,9 +162,22 @@ class TokenConfigTests(unittest.TestCase):
             os.environ["KEALEX_SECRET_KEY"] = "unit-test-secret"
             config = load_token_config()
         self.assertEqual(config.issuer, "svc-auth")
-        self.assertEqual(config.audience, "kealex")
+        self.assertIsNone(config.audience)
         self.assertEqual(config.access_ttl, timedelta(minutes=15))
         self.assertEqual(config.algorithm, "HS256")
+
+    def test_runtime_tokens_have_no_audience_claim_and_decode_without_audience(self):
+        # Regressão: aud no token fazia serviços com python-jose (sem audience) rejeitarem tudo -> 401 e logout.
+        from app.core.token_settings import load_token_config
+
+        with patch.dict(os.environ, {"KEALEX_SECRET_KEY": "unit-test-secret", "JWT_AUDIENCE": "kealex"}):
+            config = load_token_config()
+        token = issue_access_token(config, user_id="u1", tenant_id="t1", role="advogado",
+                                   session_id="s1", now=T0)
+        self.assertNotIn("aud", jwt.get_unverified_claims(token))
+        # Validação no estilo dos outros serviços: sem audience informada.
+        claims = jwt.decode(token, "unit-test-secret", algorithms=["HS256"], options={"verify_exp": False})
+        self.assertEqual(claims["sub"], "u1")
 
     def test_load_token_config_ignores_jwt_algorithm_from_environment(self):
         # Regressão: JWT_ALGORITHM=RS256 no ambiente derrubava a emissão de token no login (HTTP 500).

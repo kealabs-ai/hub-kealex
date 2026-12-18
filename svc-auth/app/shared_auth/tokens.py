@@ -16,7 +16,7 @@ from jose import JWTError, jwt
 
 TOKEN_TYPE_ACCESS = "access"
 ALLOWED_ALGORITHMS = ("HS256",)
-REQUIRED_CLAIMS = ("sub", "tenant_id", "session_id", "role", "token_type", "iat", "exp", "iss", "aud")
+REQUIRED_CLAIMS = ("sub", "tenant_id", "session_id", "role", "token_type", "iat", "exp", "iss")
 # Tolerância para diferença de relógio entre instâncias, em segundos.
 CLOCK_SKEW_SECONDS = 60
 
@@ -37,15 +37,18 @@ class TokenInvalidError(TokenError):
 class TokenConfig:
     secret: str = field(repr=False)
     issuer: str
-    audience: str
+    # Audience é opcional. Hoje o token NÃO carrega `aud`: os serviços que validam JWT com
+    # python-jose sem informar audience recusam qualquer token que tenha esse claim.
+    # Reativar só depois que todos os serviços passarem audience na validação.
+    audience: str | None = None
     access_ttl: timedelta = timedelta(minutes=15)
     algorithm: str = "HS256"
 
     def __post_init__(self) -> None:
         if not self.secret:
             raise ValueError("secret do token não pode ser vazio")
-        if not self.issuer or not self.audience:
-            raise ValueError("issuer e audience são obrigatórios")
+        if not self.issuer:
+            raise ValueError("issuer é obrigatório")
         if self.algorithm not in ALLOWED_ALGORITHMS:
             raise ValueError("algoritmo não suportado nesta versão")
         if self.access_ttl <= timedelta(0):
@@ -81,8 +84,9 @@ def issue_access_token(
         "iat": issued_at,
         "exp": issued_at + int(config.access_ttl.total_seconds()),
         "iss": config.issuer,
-        "aud": config.audience,
     }
+    if config.audience:
+        claims["aud"] = config.audience
     return jwt.encode(claims, config.secret, algorithm=config.algorithm)
 
 
