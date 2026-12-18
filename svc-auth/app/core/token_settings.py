@@ -20,14 +20,12 @@ def _positive_int(name: str, default: int) -> int:
 
 def load_token_config() -> TokenConfig:
     """Configuração de emissão/validação de access token. Valores inválidos falham ao iniciar."""
-    algorithm = (os.getenv("JWT_ALGORITHM") or "HS256").strip()
-    if algorithm != "HS256":
-        # RS256 exige par de chaves distribuído a todos os serviços; fica para etapa posterior.
-        raise RuntimeError("JWT_ALGORITHM deve ser HS256 nesta versão")
+    # O algoritmo é sempre HS256. JWT_ALGORITHM não é lida: um valor diferente (ex.: RS256 de um
+    # modelo de configuração) não pode quebrar a emissão do token no login.
     return TokenConfig(
         secret=KEALEX_SECRET_KEY,
         issuer=(os.getenv("JWT_ISSUER") or "svc-auth").strip(),
         audience=(os.getenv("JWT_AUDIENCE") or "kealex").strip(),
         access_ttl=timedelta(minutes=_positive_int("JWT_ACCESS_TTL_MIN", 15)),
-        algorithm=algorithm,
+        algorithm="HS256",
     )
