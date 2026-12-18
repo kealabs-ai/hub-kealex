@@ -166,12 +166,13 @@ class TokenConfigTests(unittest.TestCase):
         self.assertEqual(config.access_ttl, timedelta(minutes=15))
         self.assertEqual(config.algorithm, "HS256")
 
-    def test_load_token_config_refuses_rs256_until_supported(self):
+    def test_load_token_config_ignores_jwt_algorithm_from_environment(self):
+        # Regressão: JWT_ALGORITHM=RS256 no ambiente derrubava a emissão de token no login (HTTP 500).
         from app.core.token_settings import load_token_config
 
-        with patch.dict(os.environ, {"JWT_ALGORITHM": "RS256"}):
-            with self.assertRaises(RuntimeError):
-                load_token_config()
+        with patch.dict(os.environ, {"JWT_ALGORITHM": "RS256", "KEALEX_SECRET_KEY": "unit-test-secret"}):
+            config = load_token_config()
+        self.assertEqual(config.algorithm, "HS256")
 
     def test_load_token_config_rejects_invalid_ttl(self):
         from app.core.token_settings import load_token_config
