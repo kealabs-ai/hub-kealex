@@ -57,7 +57,7 @@ def save_geral(body: GeralIn, db: Session = Depends(get_db), payload=Depends(req
     user_id = payload.get("sub")
     return _row(_upsert(db, CfgGeral, tenant_id, user_id, body.model_dump(exclude_none=True)))
 
-# â”€â”€ CDN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── CDN ───────────────────────────────────────────────────────────────────────
 
 
 @router.get("/k1/lex/configuracoes/cdn")
@@ -74,7 +74,7 @@ def save_cdn(body: CdnIn, db: Session = Depends(get_db), payload=Depends(require
     data = _preserve_omitted_secrets(row, body.model_dump(exclude_none=True), ("access_key_id", "secret_access_key"))
     return _safe_config_response(_upsert(db, CfgCdn, tenant_id, user_id, data), ("access_key_id", "secret_access_key"))
 
-# â”€â”€ Database â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── Database ──────────────────────────────────────────────────────────────────
 
 
 @router.get("/k1/lex/configuracoes/database/env")
@@ -102,7 +102,7 @@ def save_database(body: DatabaseIn, db: Session = Depends(get_db), payload=Depen
     data = _preserve_omitted_secrets(row, body.model_dump(exclude_none=True), ("connection_string",))
     return _safe_config_response(_upsert(db, CfgDatabase, tenant_id, user_id, data), ("connection_string",))
 
-# â”€â”€ IA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── IA ────────────────────────────────────────────────────────────────────────
 
 # Modelos disponÃ­veis por provider (lista de referÃªncia)
 # Nota: O endpoint aceita modelos dinÃ¢micos nÃ£o listados aqui
@@ -391,7 +391,7 @@ def set_ia_provedor_ativo(provider: str, db: Session = Depends(get_db), payload=
     result["configured"] = True
     return result
 
-# â”€â”€ UsuÃ¡rios â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── UsuÃ¡rios ──────────────────────────────────────────────────────────────────
 
 
 
@@ -415,7 +415,7 @@ def _openai_response(api_key: str, model: str, system_prompt: str, messages: lis
         # Provider bodies can echo prompts, documents, or credentials. Do not expose them.
         raise HTTPException(502, f"A OpenAI respondeu com erro ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise HTTPException(502, "NÃƒÂ£o foi possÃƒÂ­vel conectar ÃƒÂ  OpenAI.") from exc
+        raise HTTPException(502, "Não foi possível conectar à OpenAI.") from exc
     return result.get("output_text") or "".join(
         part.get("text", "") for item in result.get("output", [])
         for part in item.get("content", []) if part.get("type") == "output_text"
@@ -544,7 +544,7 @@ def chat_ia(body: IaChatIn, db: Session = Depends(get_db), payload=Depends(verif
     if body.agente_id:
         config = db.query(AgenteIA).filter(AgenteIA.id == body.agente_id, AgenteIA.tenant_id == tenant_id, AgenteIA.ativo == True, ((AgenteIA.publico == True) | (AgenteIA.owner_user_id == user_id))).first()
         if not config:
-            raise HTTPException(404, "Agente de IA nÃƒÂ£o encontrado.")
+            raise HTTPException(404, "Agente de IA não encontrado.")
         provider, api_key, model = config.provider, config.api_key, config.modelo
         system_prompt, max_tokens, endpoint_url = config.system_prompt, config.max_tokens or 8192, None
         # Chave de modelo para o mesmo modelo do agente; sem ela, a chave de provedor do mesmo provedor.
@@ -554,7 +554,7 @@ def chat_ia(body: IaChatIn, db: Session = Depends(get_db), payload=Depends(verif
     else:
         active = CfgIa(tenant_id=tenant_id, provider=personal_active.provider, api_key=_decrypt_user_api_key(personal_active.api_key_encrypted), modelo=user_api_key_model(personal_active), max_tokens=8192, ativo=True) if personal_active else db.get(CfgIa, tenant_id)
         if not active or not active.ativo:
-            raise HTTPException(400, "Nenhum provedor de IA ativo estÃƒÂ¡ configurado.")
+            raise HTTPException(400, "Nenhum provedor de IA ativo está configurado.")
         config = None if personal_active else db.get(CfgIaProvider, (tenant_id, active.provider))
         provider = active.provider
         api_key = (config.api_key if config else None) or active.api_key
@@ -601,7 +601,7 @@ def save_usuarios(body: UsuariosIn, db: Session = Depends(get_db), payload=Depen
     user_id = payload.get("sub")
     return _row(_upsert(db, CfgUsuarios, tenant_id, user_id, body.model_dump(exclude_none=True)))
 
-# â”€â”€ SeguranÃ§a â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── SeguranÃ§a ─────────────────────────────────────────────────────────────────
 
 
 @router.get("/k1/lex/configuracoes/seguranca")
@@ -616,7 +616,7 @@ def save_seguranca(body: SegurancaIn, db: Session = Depends(get_db), payload=Dep
     user_id = payload.get("sub")
     return _row(_upsert(db, CfgSeguranca, tenant_id, user_id, body.model_dump(exclude_none=True)))
 
-# â”€â”€ NotificaÃ§Ãµes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── NotificaÃ§Ãµes ──────────────────────────────────────────────────────────────
 
 
 @router.get("/k1/lex/configuracoes/notificacoes")
@@ -631,5 +631,5 @@ def save_notificacoes(body: NotificacoesIn, db: Session = Depends(get_db), paylo
     user_id = payload.get("sub")
     return _row(_upsert(db, CfgNotificacoes, tenant_id, user_id, body.model_dump(exclude_none=True)))
 
-# â”€â”€ Agentes IA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# ── Agentes IA ────────────────────────────────────────────────────────────────
 

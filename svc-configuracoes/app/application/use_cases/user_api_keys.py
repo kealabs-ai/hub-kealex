@@ -23,7 +23,7 @@ def user_api_key_model(row: UserApiKey) -> str:
 
 def _user_api_key_json(row: UserApiKey) -> dict:
     secret = _decrypt_user_api_key(row.api_key_encrypted)
-    return {"id": row.id, "tipo": row.tipo or "modelo", "provider": row.provider, "model": user_api_key_model(row), "api_key_masked": "â€¢" * max(4, min(12, len(secret) - 4)) + secret[-4:], "is_active": row.is_active, "created_at": row.created_at.isoformat() if row.created_at else None, "updated_at": row.updated_at.isoformat() if row.updated_at else None}
+    return {"id": row.id, "tipo": row.tipo or "modelo", "provider": row.provider, "model": user_api_key_model(row), "api_key_masked": "•" * max(4, min(12, len(secret) - 4)) + secret[-4:], "is_active": row.is_active, "created_at": row.created_at.isoformat() if row.created_at else None, "updated_at": row.updated_at.isoformat() if row.updated_at else None}
 
 def _validate_tipo_chave_ia(tipo: str) -> str:
     if tipo not in TIPOS_CHAVE_IA:
