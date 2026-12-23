@@ -13,7 +13,7 @@ AI_DEFAULT_MENUS = [
     "/processos", "/documentos", "/contratos", "/calculadoras", "/prazos", "/atividades", "/financeiro",
     "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes",
     "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos",
-    "/meus-agents", "/configuracoes/ia",
+    "/meus-agents", "/configuracoes/ia", "/acompanhar-processo", "/kea-store",
 ]
 
 AI_DEFAULT_PLANS = [

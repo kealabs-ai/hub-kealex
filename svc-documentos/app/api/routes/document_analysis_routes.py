@@ -932,7 +932,7 @@ def send_message(conversation_id: str, body: MessageIn, request: Request, db: Se
     policy = db.execute(text("SELECT allowed_menus FROM ia_politicas_planos WHERE tenant_id=:tenant_id AND plan_key=:plan_key"), {"tenant_id": tenant_id, "plan_key": str(plan_key).lower()}).mappings().first()
     override = db.execute(text("SELECT allowed_menus FROM ia_politicas_usuarios WHERE tenant_id=:tenant_id AND user_id=:user_id"), {"tenant_id": tenant_id, "user_id": user_id}).mappings().first()
     menus_raw = override.get("allowed_menus") if override and override.get("allowed_menus") is not None else (policy.get("allowed_menus") if policy else None)
-    menus = json.loads(menus_raw) if menus_raw else ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia"]
+    menus = json.loads(menus_raw) if menus_raw else ["/processos", "/documentos", "/prazos", "/atividades", "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes", "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents", "/configuracoes/ia", "/acompanhar-processo", "/kea-store"]
     if "/analise-documentos" not in menus: raise HTTPException(403, "A análise documental não está liberada no plano do usuário.")
     conversation = _conversation(db, conversation_id, tenant_id, user_id)
     documents = _chunks_for(db, conversation.id, tenant_id, user_id)
