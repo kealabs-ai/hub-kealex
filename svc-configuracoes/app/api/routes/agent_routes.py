@@ -41,7 +41,7 @@ def listar_agentes(db: Session = Depends(get_db), payload=Depends(require_admin)
 
 @router.get("/k1/lex/agentes/publicos")
 def listar_agentes_publicos(db: Session = Depends(get_db), payload=Depends(verify_token)):
-    """Lista agentes pÃºblicos e ativos (disponÃ­veis para todos)"""
+    """Lista agentes públicos e ativos (disponíveis para todos)"""
     tenant_id = payload.get("tenant_id")
     agentes = db.query(AgenteIA).filter(
         AgenteIA.tenant_id == tenant_id,
@@ -77,20 +77,36 @@ def list_ai_plan_policies(db: Session = Depends(get_db), payload=Depends(require
     return [{"plan_key": key, "plan_label": label, "can_create_agents": bool(saved[key].can_create_agents) if key in saved else False, "allowed_roles": _json_items(saved[key].allowed_roles, ["advogado"]) if key in saved else ["advogado"], "max_agents": saved[key].max_agents if key in saved else 0, "allowed_models": _json_items(saved[key].allowed_models, []) if key in saved else [], "allowed_menus": _json_items(saved[key].allowed_menus, AI_DEFAULT_MENUS) if key in saved else list(AI_DEFAULT_MENUS), "monthly_token_limit": saved[key].monthly_token_limit if key in saved else 0, "fallback_provider": saved[key].fallback_provider if key in saved else None, "fallback_model": saved[key].fallback_model if key in saved else None} for key, label in plans]
 
 
+def _propagate_added_plan_menus(db: Session, tenant_id: str, previous: list, current: list) -> None:
+    # Módulos recém-incluídos no plano entram nas exceções de módulos existentes (sem remover nada).
+    added = [menu for menu in current if menu not in previous]
+    if not added:
+        return
+    for user_policy in db.query(AIUserPolicy).filter_by(tenant_id=tenant_id).all():
+        if user_policy.allowed_menus is None:
+            continue
+        menus = _json_items(user_policy.allowed_menus, [])
+        merged = menus + [menu for menu in added if menu not in menus]
+        if merged != menus:
+            user_policy.allowed_menus = json.dumps(merged)
+
+
 @router.put("/k1/lex/ia/admin/politicas/{plan_key}")
 def save_ai_plan_policy(plan_key: str, body: AIPlanPolicyIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
     tenant_id = payload.get("tenant_id")
     plan_key = plan_key.strip().lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", plan_key):
-        raise HTTPException(400, "Identificador de plano invÃ¡lido.")
+        raise HTTPException(400, "Identificador de plano inválido.")
     known_plan = db.execute(
         sql_text("SELECT 1 FROM tenants WHERE LOWER(plano)=:plan_key LIMIT 1"),
         {"plan_key": plan_key},
     ).scalar()
     if plan_key not in {"trial", "starter", "professional", "enterprise"} and not known_plan:
-        raise HTTPException(400, "Plano invÃ¡lido.")
-    if body.max_agents < 0 or body.monthly_token_limit < 0: raise HTTPException(400, "Limites nÃ£o podem ser negativos.")
+        raise HTTPException(400, "Plano inválido.")
+    if body.max_agents < 0 or body.monthly_token_limit < 0: raise HTTPException(400, "Limites não podem ser negativos.")
+    tenant_plan = _plan_key(db, tenant_id)
     row = db.query(AIPlanPolicy).filter_by(tenant_id=tenant_id, plan_key=plan_key).first()
+    previous_menus = _json_items(row.allowed_menus, AI_DEFAULT_MENUS) if row else list(AI_DEFAULT_MENUS)
     if not row:
         row = AIPlanPolicy(tenant_id=tenant_id, plan_key=plan_key)
         db.add(row)
@@ -98,10 +114,17 @@ def save_ai_plan_policy(plan_key: str, body: AIPlanPolicyIn, db: Session = Depen
     row.allowed_roles = json.dumps(body.allowed_roles)
     row.allowed_models = json.dumps(body.allowed_models)
     row.allowed_menus = json.dumps(body.allowed_menus)
+    if tenant_plan == plan_key:
+        _propagate_added_plan_menus(db, tenant_id, previous_menus, body.allowed_menus)
     db.commit()
     return {"plan_key": plan_key, **body.model_dump()}
 
 
+
+
+def _ai_user_policy_json(user_id: str, row: AIUserPolicy) -> dict:
+    # Listas sempre como list (nunca string JSON) para GET e PUT devolverem o mesmo formato.
+    return {"user_id": user_id, "can_create_agents": row.can_create_agents, "max_agents": row.max_agents, "monthly_token_limit": row.monthly_token_limit, "allowed_models": _json_items(row.allowed_models, []) if row.allowed_models is not None else None, "allowed_menus": _json_items(row.allowed_menus, []) if row.allowed_menus is not None else None}
 
 
 @router.get("/k1/lex/ia/admin/usuarios/{user_id}")
@@ -111,10 +134,10 @@ def get_ai_user_policy(user_id: str, db: Session = Depends(get_db), payload=Depe
         sql_text("SELECT 1 FROM usuarios WHERE id=:user_id AND tenant_id=:tenant_id LIMIT 1"),
         {"user_id": user_id, "tenant_id": tenant_id},
     ).scalar()
-    if not user_exists: raise HTTPException(404, "UsuÃ¡rio nÃ£o encontrado neste tenant.")
+    if not user_exists: raise HTTPException(404, "Usuário não encontrado neste tenant.")
     row = db.query(AIUserPolicy).filter_by(tenant_id=tenant_id, user_id=user_id).first()
     if not row: return {"user_id": user_id, "can_create_agents": None, "max_agents": None, "monthly_token_limit": None, "allowed_models": None, "allowed_menus": None}
-    return {"user_id": user_id, "can_create_agents": row.can_create_agents, "max_agents": row.max_agents, "monthly_token_limit": row.monthly_token_limit, "allowed_models": _json_items(row.allowed_models, []) if row.allowed_models else None, "allowed_menus": _json_items(row.allowed_menus, []) if row.allowed_menus else None}
+    return _ai_user_policy_json(user_id, row)
 
 @router.put("/k1/lex/ia/admin/usuarios/{user_id}")
 def save_ai_user_policy(user_id: str, body: AIUserPolicyIn, db: Session = Depends(get_db), payload=Depends(require_admin)):
@@ -123,9 +146,9 @@ def save_ai_user_policy(user_id: str, body: AIUserPolicyIn, db: Session = Depend
         sql_text("SELECT 1 FROM usuarios WHERE id=:user_id AND tenant_id=:tenant_id LIMIT 1"),
         {"user_id": user_id, "tenant_id": tenant_id},
     ).scalar()
-    if not user_exists: raise HTTPException(404, "UsuÃ¡rio nÃ£o encontrado neste tenant.")
+    if not user_exists: raise HTTPException(404, "Usuário não encontrado neste tenant.")
     if any(value is not None and value < 0 for value in (body.max_agents, body.monthly_token_limit)):
-        raise HTTPException(400, "Limites nÃ£o podem ser negativos.")
+        raise HTTPException(400, "Limites não podem ser negativos.")
     row = db.query(AIUserPolicy).filter_by(tenant_id=tenant_id, user_id=user_id).first()
     if not row:
         row = AIUserPolicy(tenant_id=tenant_id, user_id=user_id)
@@ -135,7 +158,8 @@ def save_ai_user_policy(user_id: str, body: AIUserPolicyIn, db: Session = Depend
         if field in values and values[field] is not None: values[field] = json.dumps(values[field])
     for field, value in values.items(): setattr(row, field, value)
     db.commit()
-    return {"user_id": user_id, **values}
+    db.refresh(row)
+    return _ai_user_policy_json(user_id, row)
 
 
 @router.get("/k1/lex/agentes/meus")
@@ -150,11 +174,11 @@ def create_my_agent(body: PersonalAgentIn, db: Session = Depends(get_db), payloa
     user_id, tenant_id = _current_api_key_owner(payload)
     _assert_ai_menu(db, payload, "/meus-agents")
     policy = _effective_ai_policy(db, payload)
-    if not policy["can_create_agents"]: raise HTTPException(403, "Seu plano nÃ£o permite criar agentes personalizados.")
+    if not policy["can_create_agents"]: raise HTTPException(403, "Seu plano não permite criar agentes personalizados.")
     count = db.query(AgenteIA).filter_by(tenant_id=tenant_id, owner_user_id=user_id).count()
-    if policy["max_agents"] > 0 and count >= policy["max_agents"]: raise HTTPException(403, "VocÃª atingiu o limite de agentes do seu plano.")
+    if policy["max_agents"] > 0 and count >= policy["max_agents"]: raise HTTPException(403, "Você atingiu o limite de agentes do seu plano.")
     _validate_model_provider(body.provider, body.modelo)
-    if not _model_allowed(policy, body.provider, body.modelo): raise HTTPException(403, "O modelo nÃ£o estÃ¡ liberado no seu plano.")
+    if not _model_allowed(policy, body.provider, body.modelo): raise HTTPException(403, "O modelo não está liberado no seu plano.")
     if not db.query(UserApiKey).filter_by(tenant_id=tenant_id, user_id=user_id, provider=body.provider, model=body.modelo, is_active=True).first(): raise HTTPException(400, "Cadastre sua chave de IA para este provedor e modelo antes de criar o agente.")
     agent = AgenteIA(tenant_id=tenant_id, owner_user_id=user_id, created_by=user_id, escritorio_id=payload.get("escritorio_id"), nome=body.nome, descricao=body.descricao, provider=body.provider, modelo=body.modelo, max_tokens=body.max_tokens, system_prompt=body.system_prompt, ativo=body.ativo, publico=False, api_key=None)
     db.add(agent); db.commit(); db.refresh(agent)
@@ -166,10 +190,10 @@ def update_my_agent(agente_id: str, body: PersonalAgentIn, db: Session = Depends
     user_id, tenant_id = _current_api_key_owner(payload)
     _assert_ai_menu(db, payload, "/meus-agents")
     agent = db.query(AgenteIA).filter_by(id=agente_id, tenant_id=tenant_id, owner_user_id=user_id).first()
-    if not agent: raise HTTPException(404, "Agente nÃ£o encontrado.")
+    if not agent: raise HTTPException(404, "Agente não encontrado.")
     policy = _effective_ai_policy(db, payload)
     _validate_model_provider(body.provider, body.modelo)
-    if not _model_allowed(policy, body.provider, body.modelo): raise HTTPException(403, "O modelo nÃ£o estÃ¡ liberado no seu plano.")
+    if not _model_allowed(policy, body.provider, body.modelo): raise HTTPException(403, "O modelo não está liberado no seu plano.")
     if not db.query(UserApiKey).filter_by(tenant_id=tenant_id, user_id=user_id, provider=body.provider, model=body.modelo, is_active=True).first(): raise HTTPException(400, "Cadastre sua chave de IA para este provedor e modelo antes de salvar.")
     for field, value in body.model_dump().items(): setattr(agent, field, value)
     agent.updated_at = datetime.utcnow(); db.commit(); db.refresh(agent)
@@ -181,12 +205,12 @@ def delete_my_agent(agente_id: str, db: Session = Depends(get_db), payload=Depen
     user_id, tenant_id = _current_api_key_owner(payload)
     _assert_ai_menu(db, payload, "/meus-agents")
     agent = db.query(AgenteIA).filter_by(id=agente_id, tenant_id=tenant_id, owner_user_id=user_id).first()
-    if not agent: raise HTTPException(404, "Agente nÃ£o encontrado.")
+    if not agent: raise HTTPException(404, "Agente não encontrado.")
     db.delete(agent); db.commit()
 
 @router.get("/k1/lex/agentes/{agente_id}")
 def buscar_agente(agente_id: str, db: Session = Depends(get_db), payload=Depends(verify_token)):
-    """Busca um agente especÃ­fico"""
+    """Busca um agente específico"""
     tenant_id = payload.get("tenant_id")
     agente = db.query(AgenteIA).filter(
         AgenteIA.id == agente_id,
@@ -194,9 +218,9 @@ def buscar_agente(agente_id: str, db: Session = Depends(get_db), payload=Depends
     ).first()
     
     if not agente:
-        raise HTTPException(404, "Agente nÃ£o encontrado")
+        raise HTTPException(404, "Agente não encontrado")
     
-    # Se nÃ£o for admin, sÃ³ pode ver agentes pÃºblicos
+    # Se não for admin, só pode ver agentes públicos
     if payload.get("role") != "admin" and not agente.publico:
         raise HTTPException(403, "Acesso negado a este agente")
     
@@ -210,9 +234,9 @@ def criar_agente(body: AgenteIACreate, db: Session = Depends(get_db), payload=De
     
     # Validar prefixo da API key
     if body.provider == "cerebras" and not body.api_key.startswith("csk-"):
-        raise HTTPException(400, "API key Cerebras deve comeÃ§ar com 'csk-'")
+        raise HTTPException(400, "API key Cerebras deve começar com 'csk-'")
     if body.provider == "groq" and not (body.api_key.startswith("gsk-") or body.api_key.startswith("gsk_")):
-        raise HTTPException(400, "API key Groq deve comeÃ§ar com 'gsk-' ou 'gsk_'")
+        raise HTTPException(400, "API key Groq deve começar com 'gsk-' ou 'gsk_'")
     
     tenant_id = payload.get("tenant_id")
     escritorio_id = payload.get("escritorio_id")
@@ -239,7 +263,7 @@ def atualizar_agente(agente_id: str, body: AgenteIAUpdate, db: Session = Depends
     ).first()
     
     if not agente:
-        raise HTTPException(404, "Agente nÃ£o encontrado")
+        raise HTTPException(404, "Agente não encontrado")
     
     # Validar provider se fornecido
     update_data = body.model_dump(exclude_none=True)
@@ -249,9 +273,9 @@ def atualizar_agente(agente_id: str, body: AgenteIAUpdate, db: Session = Depends
     if "api_key" in update_data:
         provider = update_data.get("provider", agente.provider)
         if provider == "cerebras" and not update_data["api_key"].startswith("csk-"):
-            raise HTTPException(400, "API key Cerebras deve comeÃ§ar com 'csk-'")
+            raise HTTPException(400, "API key Cerebras deve começar com 'csk-'")
         if provider == "groq" and not (update_data["api_key"].startswith("gsk-") or update_data["api_key"].startswith("gsk_")):
-            raise HTTPException(400, "API key Groq deve comeÃ§ar com 'gsk-' ou 'gsk_'")
+            raise HTTPException(400, "API key Groq deve começar com 'gsk-' ou 'gsk_'")
     
     # Atualizar campos
     for field, value in update_data.items():
@@ -273,7 +297,7 @@ def deletar_agente(agente_id: str, db: Session = Depends(get_db), payload=Depend
     ).first()
     
     if not agente:
-        raise HTTPException(404, "Agente nÃ£o encontrado")
+        raise HTTPException(404, "Agente não encontrado")
     
     db.delete(agente)
     db.commit()

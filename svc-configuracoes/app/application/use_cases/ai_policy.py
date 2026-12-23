@@ -10,7 +10,7 @@ AI_DEFAULT_MENUS = [
     "/processos", "/documentos", "/contratos", "/calculadoras", "/prazos", "/atividades",
     "/financeiro", "/cobranca", "/usuarios", "/equipe", "/clientes", "/intimacoes",
     "/audiencias", "/integracao-orgaos", "/ia", "/analise-documentos", "/meus-agents",
-    "/configuracoes/ia",
+    "/configuracoes/ia", "/acompanhar-processo", "/kea-store",
 ]
 
 
@@ -59,7 +59,7 @@ def _model_allowed(policy: dict, provider: str, model: str) -> bool:
 def _assert_ai_menu(db: Session, payload: dict, path: str):
     policy = _effective_ai_policy(db, payload)
     if path not in policy.get("allowed_menus", []):
-        raise HTTPException(403, "Este recurso de IA nÃ£o estÃ¡ liberado no plano do usuÃ¡rio.")
+        raise HTTPException(403, "Este recurso de IA não está liberado no plano do usuário.")
 
 
 __all__ = ["AI_DEFAULT_MENUS", "_assert_ai_menu", "_effective_ai_policy", "_json_items", "_model_allowed", "_plan_key"]
