@@ -34,6 +34,19 @@ def list_contracts(db: Session = Depends(get_db), payload=Depends(require_permis
     return [_serialize(item, db.query(ContractSigner).filter_by(tenant_id=payload["tenant_id"], contract_id=item.id).all()) for item in contracts]
 
 
+@router.get("/{contract_id}")
+def get_contract(contract_id: str, db: Session = Depends(get_db), payload=Depends(require_permission("contratos:read"))):
+    tenant_id = payload["tenant_id"]
+    contract = _get_contract(db, contract_id, tenant_id)
+    signers = db.query(ContractSigner).filter_by(tenant_id=tenant_id, contract_id=contract.id).order_by(ContractSigner.order_index.asc()).all()
+    detalhe = _serialize(contract, signers)
+    detalhe["content"] = contract.content
+    detalhe["original_sha256"] = contract.original_sha256
+    detalhe["final_sha256"] = contract.final_sha256
+    detalhe["signers"] = [{"name": signer.name, "email": signer.email, "role": signer.role, "status": signer.status, "order_index": signer.order_index, "signed_at": signer.signed_at.isoformat() if signer.signed_at else None} for signer in signers]
+    return detalhe
+
+
 @router.post("", status_code=201)
 def create_contract(body: ContractCreate, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), db: Session = Depends(get_db), payload=Depends(require_permission("contratos:write"))):
     tenant_id = payload["tenant_id"]
