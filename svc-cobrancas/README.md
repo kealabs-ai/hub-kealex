@@ -26,7 +26,7 @@ Body: {
   "billingType": "PIX"
 }
 ```
-`billingType` aceita `PIX` ou `CREDIT_CARD`. Para cartão, o Kealex cria a cobrança sem receber PAN/CVV e retorna `invoiceUrl` para o pagador concluir o pagamento no ambiente hospedado pelo ASAAS. O endpoint rejeita `creditCardToken`, `creditCard` ou `creditCardHolderInfo` no payload. Confirme a liquidação somente pelo webhook autenticado/idempotente, nunca pelo retorno do navegador. O valor e vencimento vêm da cobrança local; o valor em centavos é convertido para reais. A resposta inclui `asaasId` e `invoiceUrl` (e `pixQrCodeUrl`, quando informado pelo ASAAS).
+`billingType` aceita `PIX`, `CREDIT_CARD` ou `BOLETO`. Para boleto, a resposta inclui `bankSlipUrl` (link do PDF do boleto no ASAAS). Para cartão, o Kealex cria a cobrança sem receber PAN/CVV e retorna `invoiceUrl` para o pagador concluir o pagamento no ambiente hospedado pelo ASAAS. O endpoint rejeita `creditCardToken`, `creditCard` ou `creditCardHolderInfo` no payload. Confirme a liquidação somente pelo webhook autenticado/idempotente, nunca pelo retorno do navegador. O valor e vencimento vêm da cobrança local; o valor em centavos é convertido para reais. A resposta inclui `asaasId` e `invoiceUrl` (e `pixQrCodeUrl` e `bankSlipUrl`, quando informados pelo ASAAS).
 
 Configure `KEALEX_ASAAS_API_KEY` com o token de acesso e, opcionalmente, `KEALEX_ASAAS_BASE_URL`. Em arquivos `.env` usados pelo Docker Compose, coloque a chave entre aspas simples (`KEALEX_ASAAS_API_KEY='...$...'`) para preservar `$` literal. Sem URL configurada, o serviço usa o sandbox `https://api-sandbox.asaas.com/v3`.
 

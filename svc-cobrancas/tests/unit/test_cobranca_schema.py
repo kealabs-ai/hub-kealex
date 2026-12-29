@@ -31,6 +31,15 @@ class CobrancaSchemaTests(unittest.TestCase):
         self.assertEqual(payment.cobrancaId, "charge-1")
         self.assertEqual(payment.billingType, "PIX")
 
+    def test_payment_schema_accepts_boleto_and_keeps_billing_type(self):
+        payment = PagamentoIn.model_validate(
+            {"cobrancaId": "charge-1", "customer": "cus_1", "billingType": "BOLETO"}
+        )
+        charge = type("Charge", (), {"valor_centavos": 1250, "data_vencimento": None, "id": "charge-1"})()
+        payload = build_asaas_payload(payment, charge)
+        self.assertEqual(payload["billingType"], "BOLETO")
+        self.assertEqual(payload["value"], 12.5)
+
     def test_hosted_card_payment_payload_contains_no_card_data(self):
         payment = PagamentoIn.model_validate({
             "cobrancaId": "charge-1", "customer": "cus_1", "billingType": "CREDIT_CARD"

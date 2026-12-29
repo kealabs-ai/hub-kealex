@@ -120,8 +120,8 @@ def criar_cobranca(body: CobrancaIn, db: Session = Depends(get_db), payload=Depe
 @router.post("/k1/lex/cobrancas/pagamento")
 @router.post(f"{PREFIX}/pagamento", include_in_schema=False)
 def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=Depends(auth_guard)):
-    if body.billingType not in ("PIX", "CREDIT_CARD"):
-        raise HTTPException(400, "billingType invalido. Use 'PIX' ou 'CREDIT_CARD'")
+    if body.billingType not in ("PIX", "CREDIT_CARD", "BOLETO"):
+        raise HTTPException(400, "billingType invalido. Use 'PIX', 'CREDIT_CARD' ou 'BOLETO'")
     if not body.customer.strip():
         raise HTTPException(400, "customer (ID do cliente no ASAAS) e obrigatorio")
     if body.creditCardToken or body.creditCard or body.creditCardHolderInfo:
@@ -178,6 +178,7 @@ def criar_pagamento(body: PagamentoIn, db: Session = Depends(get_db), payload=De
         "dueDate": asaas_data.get("dueDate"),
         "invoiceUrl": asaas_data.get("invoiceUrl"),
         "pixQrCodeUrl": asaas_data.get("pixQrCodeUrl"),
+        "bankSlipUrl": asaas_data.get("bankSlipUrl"),
     }
 
 @router.get("/v1/lex/cobrancas")
